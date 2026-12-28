@@ -79,61 +79,199 @@
 
   <script>
     const STORAGE_KEY = 'vishwasakha_ayurveda_christmas_v1';
+    const TOKEN_KEY = 'vishwasakha_jwt_token';
     const CLINIC_UPI = 'vishwasakha@upi';
+    const API_BASE = window.location.protocol.startsWith('http') ? '/api' : null;
+    let liveMode = false;
+
+    async function apiFetch(path, opts = {}) {
+      if (!API_BASE) throw new Error('Offline mode');
+      const token = localStorage.getItem(TOKEN_KEY);
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function syncFromServer() {
+      if (!API_BASE || !localStorage.getItem(TOKEN_KEY)) return false;
+      try {
+        const [patients, inventory, beds, appointments] = await Promise.all([
+          apiFetch('/patients').catch(() => null),
+          apiFetch('/inventory').catch(() => null),
+          apiFetch('/ipd/beds').catch(() => null),
+          apiFetch(`/appointments?date=${todayISO()}`).catch(() => null)
+        ]);
+        if (patients && Array.isArray(patients)) {
+          state.patients = patients.map((p) => ({
+            id: p.id,
+            code: p.patient_code || 'VA',
+            name: p.full_name,
+            age: p.age || 0,
+            gender: p.gender || 'M',
+            phone: p.phone,
+            prakriti: p.prakriti || '—',
+            allergies: p.allergies || 'None'
+          }));
+        }
+        if (inventory && Array.isArray(inventory)) {
+          state.inventory = inventory.map((i) => ({
+            id: i.id,
+            sku: i.sku,
+            name: i.name,
+            category: i.category,
+            stock: Number(i.total_stock || 0),
+            reorder: Number(i.reorder_level || 5),
+            mrp: Number(i.mrp || 0),
+            unit: i.unit || 'unit'
+          }));
+        }
+        if (beds && Array.isArray(beds)) {
+          state.beds = beds.map((b) => ({
+            id: b.id,
+            code: b.code,
+            type: b.room_type,
+            rate: Number(b.daily_rate || 0),
+            status: b.status,
+            patientId: b.patient_id,
+            note: b.reason || ''
+          }));
+        }
+        if (appointments && Array.isArray(appointments)) {
+          state.appointments = appointments.map((a) => ({
+            id: a.id,
+            token: a.token_no || 'T-01',
+            patientId: a.patient_id,
+            doctorId: a.doctor_id,
+            complaint: a.complaint || '',
+            type: a.source || 'WALKIN',
+            status: a.status,
+            time: a.slot || ''
+          }));
+        }
+        liveMode = true;
+        save();
+        render();
+        return true;
+      } catch {
+        return false;
+      }
+    }
 
     const todayISO = () => new Date().toISOString().split('T')[0];
-    const nowISO = () => new Date().toISOString();
-    const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    async function handleLoginSubmit(e) {
+      e.preventDefault();
+      const username = (document.getElementById('loginUser')?.value || '').trim() ||
+        (loginRole === 'DOCTOR' ? 'dr.deshmukh' : loginRole === 'MASTER' ? 'master' : 'helper');
+      const password = (document.getElementById('loginPass')?.value || '').trim() || 'Vishwasakha@2026';
+      const totpCode = (document.getElementById('totpInput')?.value || '').trim();
+
+      if (API_BASE) {
+        try {
+          const data = await apiFetch('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ username, password, totpCode: show2faStep ? totpCode : undefined })
+          });
+          localStorage.setItem(TOKEN_KEY, data.token);
+          session = { ...data.user, title: data.user.role };
+          show2faStep = false;
+          activePatientAptId = null;
+          activeTab = data.user.role === 'DOCTOR' ? 'doc-queue' : data.user.role === 'MASTER' ? 'master-console' : 'desk';
+          await syncFromServer();
+          toast(`Signed in as ${data.user.name}`);
+          render();
+          return;
+        } catch (err) {
+          if (err.message === '2FA_REQUIRED') {
+            loginRole = 'MASTER';
+            show2faStep = true;
+            render();
+            return;
+          }
+          toast(err.message || 'Login failed — using demo fallback', true);
+          return;
+        }
+      }
+
+      if (loginRole === 'MASTER') {
+        if (!show2faStep) { show2faStep = true; render(); return; }
+        if (totpCode.length !== 6) return toast('Enter a valid 6-digit Authenticator code.', true);
+      }
+      loginAs(loginRole);
+    }
+
+    function openPinLock() {
+      openModal(`
+        <div class="max-w-sm mx-auto text-center py-4">
+          <div class="w-12 h-12 rounded-full bg-gold-soft border border-gold text-gold mx-auto flex items-center justify-center mb-3">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3 class="serif text-xl font-bold text-pine">Session Locked</h3>
+          <p class="text-xs text-stone-500 mt-1 mb-4">Enter quick PIN to resume ${esc(session.name)}.</p>
+          <input id="pinUnlock" type="password" maxlength="4" placeholder="••••" class="w-36 text-center text-xl tracking-widest border border-borderwarm rounded-xl px-3 py-2 mx-auto block focus:outline-none focus:border-gold" />
+          <div class="flex justify-center gap-2 mt-5">
+            <button onclick="localStorage.removeItem(TOKEN_KEY);session=null;closeModal();render()" class="px-4 py-2 rounded-xl border border-borderwarm text-xs font-semibold text-stone-600 hover:bg-cream">Switch User</button>
+            <button onclick="verifyPinUnlock()" class="px-5 py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Unlock Desk</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function verifyPinUnlock() {
+      const v = document.getElementById('pinUnlock')?.value || '';
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch('/auth/verify-pin', { method: 'POST', body: JSON.stringify({ pin: v }) });
+          closeModal(); toast('Unlocked'); return;
+        } catch (err) {
+          toast(err.message || 'Incorrect PIN', true); return;
+        }
+      }
+      if (v === '1234') { closeModal(); toast('Unlocked'); }
+      else toast('Incorrect PIN', true);
+    }
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    const uid = (p = 'ID') => `${p}-${Date.now().toString(36).toUpperCase()}`;
 
     function seedState() {
       const t = todayISO();
       return {
         isOnline: true,
-        wifiVerified: true,
         users: [
-          { id: 'u-helper', username: 'helper', pin: '1234', role: 'HELPER', name: 'Kavita Joshi', title: 'Reception Desk', doctorId: null },
-          { id: 'u-doc1', username: 'dr.deshmukh', pin: '1234', role: 'DOCTOR', name: 'Dr. Rajesh Deshmukh', title: 'Kayachikitsa & Panchakarma', doctorId: 'doc1' },
-          { id: 'u-master', username: 'master', pin: '1234', role: 'MASTER', name: 'Dr. Anand Kulkarni', title: 'Master Administrator', doctorId: null }
+          { id: 'u1', role: 'HELPER', name: 'Reception Desk', title: 'Desk / Helper' },
+          { id: 'u2', role: 'DOCTOR', name: 'Dr. Rajesh Deshmukh', title: 'Doctor' },
+          { id: 'u3', role: 'MASTER', name: 'Dr. Anand Kulkarni', title: 'Master' }
         ],
         doctors: [
-          { id: 'doc1', name: 'Dr. Rajesh Deshmukh', fee: 500, shift: '10:00 AM – 6:00 PM' },
-          { id: 'doc2', name: 'Dr. Meera Kulkarni', fee: 600, shift: '10:30 AM – 6:30 PM' }
+          { id: 'd1', name: 'Dr. Rajesh Deshmukh', fee: 500 }
         ],
         patients: [
-          { id: 'p1', code: 'VA-1001', name: 'Aarav Patil', age: 34, gender: 'M', phone: '9822011223', prakriti: 'Pitta-Vata', allergies: 'None' },
-          { id: 'p2', code: 'VA-1002', name: 'Snehal Joshi', age: 29, gender: 'F', phone: '9822044556', prakriti: 'Kapha-Pitta', allergies: 'Peanuts' },
-          { id: 'p3', code: 'VA-1003', name: 'Ramesh Gokhale', age: 58, gender: 'M', phone: '9822077889', prakriti: 'Vata', allergies: 'None' },
-          { id: 'p4', code: 'VA-1004', name: 'Priya Deshpande', age: 41, gender: 'F', phone: '9822099001', prakriti: 'Pitta', allergies: 'Sulfa drugs' }
-        ],
-        appointments: [
-          { id: 'a1', token: 'D1-01', patientId: 'p1', doctorId: 'doc1', complaint: 'Chronic acidity & winter fatigue', type: 'ONLINE', status: 'WAITING', time: '10:00 AM' },
-          { id: 'a2', token: 'D1-02', patientId: 'p2', doctorId: 'doc1', complaint: 'Knee stiffness (cold weather)', type: 'WALKIN', status: 'IN_CONSULTATION', time: '10:30 AM' },
-          { id: 'a3', token: 'D1-03', patientId: 'p4', doctorId: 'doc1', complaint: 'Skin dryness & glow consultation', type: 'ONLINE', status: 'WAITING', time: '11:00 AM' }
+          { id: 'p1', code: 'VA-1001', name: 'Aarav Kulkarni', age: 34, gender: 'M', phone: '9823011223', prakriti: 'Vata-Pitta', allergies: 'Raw Sesame Oil' },
+          { id: 'p2', code: 'VA-1002', name: 'Snehal Joshi', age: 29, gender: 'F', phone: '9822044556', prakriti: 'Pitta-Kapha', allergies: 'None' }
         ],
         inventory: [
-          { id: 'm1', sku: 'MED-ASH-01', name: 'Ashwagandha Churna 100g', category: 'MEDICINE', stock: 12, reorder: 6, mrp: 220, unit: 'jar' },
-          { id: 'm2', sku: 'MED-DAS-02', name: 'Dashamoola Kadha 200ml', category: 'MEDICINE', stock: 3, reorder: 8, mrp: 185, unit: 'bottle' },
-          { id: 'm3', sku: 'MED-TRI-03', name: 'Triphala Tablets (60s)', category: 'MEDICINE', stock: 4, reorder: 5, mrp: 160, unit: 'bottle' },
-          { id: 'm4', sku: 'MED-BRA-04', name: 'Brahmi Ghrita 100g', category: 'MEDICINE', stock: 0, reorder: 4, mrp: 390, unit: 'jar' },
-          { id: 'c1', sku: 'COS-KUM-01', name: 'Kumkumadi Tailam 30ml', category: 'COSMETIC', stock: 15, reorder: 6, mrp: 580, unit: 'bottle' },
-          { id: 'c2', sku: 'COS-NAG-02', name: 'Neem Aloe Face Gel', category: 'COSMETIC', stock: 0, reorder: 5, mrp: 240, unit: 'jar' }
+          { id: 'i1', sku: 'MED-01', name: 'Mahayograj Guggulu (60 Tabs)', category: 'MEDICINE', stock: 42, reorder: 10, mrp: 240, unit: 'bottle' },
+          { id: 'i2', sku: 'MED-02', name: 'Dashamoolarishta (450 ml)', category: 'MEDICINE', stock: 4, reorder: 6, mrp: 195, unit: 'bottle' },
+          { id: 'i3', sku: 'MED-03', name: 'Brahmi Ghrita (100g)', category: 'MEDICINE', stock: 0, reorder: 5, mrp: 320, unit: 'jar' },
+          { id: 'i4', sku: 'COS-01', name: 'Neem Aloe Face Gel', category: 'COSMETIC', stock: 0, reorder: 5, mrp: 210, unit: 'tube' },
+          { id: 'i5', sku: 'COS-02', name: 'Kumkumadi Tailam (30 ml)', category: 'COSMETIC', stock: 14, reorder: 4, mrp: 650, unit: 'bottle' }
         ],
         beds: [
-          { id: 'b1', code: 'PK-101', type: 'Panchakarma Deluxe', rate: 2500, status: 'OCCUPIED', patientId: 'p3', note: '7-day Basti & Abhyanga' },
+          { id: 'b1', code: 'PK-101', type: 'Panchakarma Deluxe', rate: 2500, status: 'OCCUPIED', patientId: 'p1', note: 'Shirodhara · Day 3 of 7' },
           { id: 'b2', code: 'PK-102', type: 'Panchakarma Deluxe', rate: 2500, status: 'AVAILABLE', patientId: null, note: '' },
-          { id: 'b3', code: 'GW-201', type: 'General Ward', rate: 1200, status: 'AVAILABLE', patientId: null, note: '' },
-          { id: 'b4', code: 'GW-202', type: 'General Ward', rate: 1200, status: 'CLEANING', patientId: null, note: '' }
+          { id: 'b3', code: 'GW-201', type: 'General Ward', rate: 1200, status: 'CLEANING', patientId: null, note: '' },
+          { id: 'b4', code: 'GW-202', type: 'General Ward', rate: 1200, status: 'AVAILABLE', patientId: null, note: '' }
+        ],
+        appointments: [
+          { id: 'a1', token: 'T-01', patientId: 'p1', doctorId: 'd1', complaint: 'Cervical neck stiffness & disturbed sleep', type: 'WALKIN', status: 'IN_CONSULTATION', time: '10:30 AM' },
+          { id: 'a2', token: 'T-02', patientId: 'p2', doctorId: 'd1', complaint: 'Acidity & fatigue', type: 'WALKIN', status: 'WAITING', time: '11:00 AM' }
         ],
         rxOrders: [
-          {
-            id: 'prx1', patientId: 'p1', doctorId: 'doc1', consultFee: 500, status: 'PENDING_DISPENSE',
-            items: [
-              { itemId: 'm1', name: 'Ashwagandha Churna 100g', qty: 2, mrp: 220, dosage: '1 tsp warm milk, Night' },
-              { itemId: 'm2', name: 'Dashamoola Kadha 200ml', qty: 1, mrp: 185, dosage: '15ml after meals' }
-            ]
-          }
+          { id: 'prx1', patientId: 'p1', doctorId: 'd1', consultFee: 500, status: 'PENDING_DISPENSE', items: [{ itemId: 'i1', name: 'Mahayograj Guggulu (60 Tabs)', qty: 1, mrp: 240, dosage: '2 tabs twice daily' }] }
         ],
         payments: [
           { id: 'INV-1001', patient: 'Snehal Joshi', mode: 'UPI_QR', ref: '635200112233', amount: 1485, date: t },
@@ -172,6 +310,8 @@
     let billDiscount = 0;
     let invSubTab = 'alerts';
     let masterSearch = '';
+    let calDate = new Date();
+    let selectedCalDay = new Date().toISOString().split('T')[0];
 
     // Strictly isolated sidebar navigation per logged-in role
     const ROLE_NAV = {
@@ -188,6 +328,7 @@
       ],
       MASTER: [
         { id: 'master-console', label: 'Executive Console', icon: 'M4 19h16M7 16V8m5 8V5m5 11v-6' },
+        { id: 'master-users', label: 'Staff & User IDs', icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
         { id: 'master-prices', label: 'Price Control & Items', icon: 'M7 7h10M7 12h10M7 17h6' },
         { id: 'master-terminals', label: 'Card POS Terminals', icon: 'M3 7h18v10H3zM3 11h18' },
         { id: 'master-audit', label: 'Audit & Payment Ledger', icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z' }
@@ -226,35 +367,138 @@
       show2faStep = false;
       activePatientAptId = null;
       activeTab = role === 'DOCTOR' ? 'doc-queue' : role === 'MASTER' ? 'master-console' : 'desk';
-      toast(`Welcome, ${u.name} 🎄`);
+      toast(`Welcome, ${u.name}`);
       render();
     }
 
-    function handleLoginSubmit(e) {
-      e.preventDefault();
-      if (loginRole === 'MASTER') {
-        if (!show2faStep) { show2faStep = true; render(); return; }
-        const code = (document.getElementById('totpInput')?.value || '').trim();
-        if (code.length !== 6) return toast('Enter a valid 6-digit Authenticator code.', true);
-      }
-      loginAs(loginRole);
-    }
-
-    function openPinLock() {
-      openModal(`
-        <div class="max-w-sm mx-auto text-center py-4">
-          <div class="w-12 h-12 rounded-full bg-gold-soft border border-gold text-gold mx-auto flex items-center justify-center mb-3">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          </div>
-          <h3 class="serif text-xl font-bold text-pine">Session Locked</h3>
-          <p class="text-xs text-stone-500 mt-1 mb-4">Enter quick PIN (demo: <strong>1234</strong>) to resume ${esc(session.name)}.</p>
-          <input id="pinUnlock" type="password" maxlength="4" placeholder="••••" class="w-36 text-center text-xl tracking-widest border border-borderwarm rounded-xl px-3 py-2 mx-auto block focus:outline-none focus:border-gold" />
-          <div class="flex justify-center gap-2 mt-5">
-            <button onclick="session=null;closeModal();render()" class="px-4 py-2 rounded-xl border border-borderwarm text-xs font-semibold text-stone-600 hover:bg-cream">Switch User</button>
-            <button onclick="const v=document.getElementById('pinUnlock').value;if(v==='1234'){closeModal();toast('Unlocked');}else{toast('Incorrect PIN',true);}" class="px-5 py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Unlock Desk</button>
+    function renderLogin() {
+      const roleLabels = [['HELPER', 'Desk / Helper'], ['DOCTOR', 'Doctor'], ['MASTER', 'Master']];
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-ivory">
+          <div class="w-full max-w-4xl rounded-3xl overflow-hidden shadow-2xl border border-borderwarm grid grid-cols-1 md:grid-cols-2 bg-white">
+            <div class="bg-pine text-ivory p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
+              <div class="relative z-10">
+                <div class="text-[11px] uppercase tracking-[0.22em] text-gold font-semibold">Pune • Maharashtra</div>
+                <h1 class="serif text-4xl font-bold mt-3 leading-tight">Vishwasakha Ayurveda</h1>
+                <p class="text-sm text-ivory/80 mt-3 leading-relaxed">Holistic consultations, classical formulations, Panchakarma IPD, and unified clinic billing.</p>
+              </div>
+              <div class="relative z-10 pt-8">
+                <div class="text-xs text-gold font-semibold">✦ Season's Greetings</div>
+                <div class="text-[11px] text-ivory/60 mt-1">Staff HMS Portal</div>
+              </div>
+            </div>
+            <form onsubmit="handleLoginSubmit(event)" class="p-8 sm:p-10 flex flex-col justify-center gap-4">
+              <div>
+                <h2 class="serif text-2xl font-bold text-pine">Sign In</h2>
+                <p class="text-xs text-stone-500 mt-1">Choose your role or enter your staff credentials.</p>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${roleLabels.map(([k, lbl]) => `
+                  <button type="button" onclick="loginRole='${k}';show2faStep=false;render()" class="py-2 rounded-xl border text-xs font-semibold transition ${loginRole === k ? 'bg-pine text-ivory border-pine' : 'bg-ivory border-borderwarm text-stone-600 hover:bg-cream'}">${lbl}</button>
+                `).join('')}
+              </div>
+              <div>
+                <label class="text-[11px] font-semibold uppercase text-stone-500">Username</label>
+                <input id="loginUser" placeholder="${loginRole === 'DOCTOR' ? 'dr.deshmukh' : loginRole === 'MASTER' ? 'master' : 'helper'}" class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm mt-1 bg-ivory focus:outline-none focus:border-gold" />
+              </div>
+              <div>
+                <label class="text-[11px] font-semibold uppercase text-stone-500">Password</label>
+                <input id="loginPass" type="password" placeholder="••••••••" class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm mt-1 bg-ivory focus:outline-none focus:border-gold" />
+              </div>
+              ${show2faStep ? `
+                <div class="p-3.5 rounded-xl bg-gold-soft border border-gold/40">
+                  <label class="text-[11px] font-bold uppercase text-pine">Authenticator 6-Digit Code</label>
+                  <input id="totpInput" maxlength="6" placeholder="123456" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-sm mt-1 bg-white tracking-widest text-center font-mono focus:outline-none focus:border-gold" />
+                </div>
+              ` : ''}
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-pine text-ivory text-sm font-semibold hover:bg-pine-deep transition mt-1">
+                ${show2faStep ? 'Verify & Open Master Console' : 'Sign In'}
+              </button>
+            </form>
           </div>
         </div>
-      `);
+      `;
+    }
+
+    function addDocRxItem() {
+      const id = document.getElementById('rxMedPick')?.value;
+      const qty = Math.max(1, Number(document.getElementById('rxQty')?.value || 1));
+      const dosage = (document.getElementById('rxDose')?.value || 'As directed').trim();
+      const it = getItem(id);
+      if (!it) return;
+      docRxDraft.push({ itemId: it.id, name: it.name, qty, mrp: it.mrp, stock: it.stock, reorder: it.reorder, dosage });
+      render();
+    }
+
+    function renderPatientLookup() {
+      return `
+        <div class="card p-5 space-y-4 relative z-10">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="serif text-xl font-bold text-pine">Patient Lookup</h3>
+              <p class="text-xs text-stone-500">Search by patient name, phone number, or UHID.</p>
+            </div>
+            <input oninput="masterSearch=this.value.toLowerCase();render()" value="${esc(masterSearch)}" placeholder="Search patients..." class="w-full sm:w-64 border border-borderwarm rounded-xl px-3 py-2 text-xs bg-ivory focus:outline-none focus:border-gold" />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm"><th class="py-2 text-left">UHID</th><th class="py-2 text-left">Patient</th><th class="py-2 text-left">Phone</th><th class="py-2 text-left">Prakriti</th><th class="py-2 text-left">Allergies</th></tr></thead>
+              <tbody class="divide-y divide-borderwarm">
+                ${state.patients.filter((p) => !masterSearch || `${p.name} ${p.phone} ${p.code}`.toLowerCase().includes(masterSearch)).map((p) => `
+                  <tr>
+                    <td class="py-2.5 font-mono text-xs text-stone-500">${esc(p.code)}</td>
+                    <td class="py-2.5 font-semibold text-pine">${esc(p.name)}</td>
+                    <td class="py-2.5 text-xs">${esc(p.phone)}</td>
+                    <td class="py-2.5 text-xs">${esc(p.prakriti || '—')}</td>
+                    <td class="py-2.5 text-xs ${p.allergies && p.allergies !== 'None' ? 'text-cranberry font-semibold' : 'text-stone-500'}">${esc(p.allergies || 'None')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInventoryView() {
+      const finished = state.inventory.filter((i) => i.stock <= 0);
+      const low = state.inventory.filter((i) => i.stock > 0 && i.stock <= i.reorder);
+      return `
+        <div class="space-y-5 relative z-10">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="card p-4 border-cranberry/25 bg-cranberry-soft/60">
+              <div class="text-[11px] font-bold uppercase text-cranberry">Out of Stock (${finished.length})</div>
+              <div class="mt-2 space-y-1.5 text-xs">
+                ${finished.map((i) => `<div class="flex justify-between font-semibold text-cranberry"><span>${esc(i.name)}</span><span>0 ${esc(i.unit)}</span></div>`).join('') || '<div class="text-stone-500">All items in stock.</div>'}
+              </div>
+            </div>
+            <div class="card p-4 border-gold/30 bg-gold-soft/60">
+              <div class="text-[11px] font-bold uppercase text-gold">Low Stock (${low.length})</div>
+              <div class="mt-2 space-y-1.5 text-xs">
+                ${low.map((i) => `<div class="flex justify-between font-semibold text-pine"><span>${esc(i.name)}</span><span>${i.stock} ${esc(i.unit)}</span></div>`).join('') || '<div class="text-stone-500">No low-stock warnings.</div>'}
+              </div>
+            </div>
+          </div>
+          <div class="card p-5 overflow-x-auto">
+            <h3 class="serif text-xl font-bold text-pine mb-3">Full Inventory</h3>
+            <table class="w-full text-sm">
+              <thead><tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm"><th class="py-2 text-left">SKU</th><th class="py-2 text-left">Item</th><th class="py-2 text-left">Category</th><th class="py-2 text-right">Stock</th><th class="py-2 text-right">MRP</th><th class="py-2 text-right">Action</th></tr></thead>
+              <tbody class="divide-y divide-borderwarm">
+                ${state.inventory.map((i) => `
+                  <tr>
+                    <td class="py-2.5 font-mono text-xs text-stone-500">${esc(i.sku)}</td>
+                    <td class="py-2.5 font-semibold text-pine">${esc(i.name)}</td>
+                    <td class="py-2.5 text-xs">${esc(i.category)}</td>
+                    <td class="py-2.5 text-right font-semibold ${i.stock <= 0 ? 'text-cranberry' : i.stock <= i.reorder ? 'text-gold' : 'text-pine'}">${i.stock} ${esc(i.unit)}</td>
+                    <td class="py-2.5 text-right">${inr(i.mrp)}</td>
+                    <td class="py-2.5 text-right"><button onclick="restockItem('${i.id}', 5)" class="px-2.5 py-1 rounded-lg bg-sage-soft text-pine text-xs font-semibold hover:bg-pine hover:text-ivory">+5</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
     }
 
     function waLink(phone, text) {
@@ -382,10 +626,26 @@
       `);
     }
 
-    function completeCheckout(prxId, net) {
+    async function completeCheckout(prxId, net) {
       const prx = state.rxOrders.find((x) => x.id === prxId);
       if (!prx) return;
       const ref = (document.getElementById('payRef')?.value || '').trim() || 'PAID-VERIFIED';
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch('/billing/invoices', {
+            method: 'POST',
+            body: JSON.stringify({
+              patientId: prx.patientId,
+              totalAmount: net,
+              paidAmount: net,
+              mode: billChannel,
+              referenceNo: ref
+            })
+          });
+        } catch (err) {
+          toast(err.message || 'Billing API error — saved locally', true);
+        }
+      }
       prx.status = 'DISPENSED';
       state.payments.unshift({ id: `INV-${1001 + state.payments.length}`, patient: getPat(prx.patientId)?.name || '', mode: billChannel, ref, amount: net, date: todayISO() });
       save();
@@ -394,72 +654,56 @@
       render();
     }
 
-    function renderLogin() {
-      return `
-        <div class="min-h-screen flex items-center justify-center p-4 sm:p-8 bg-ivory">
-          <div class="w-full max-w-5xl rounded-3xl overflow-hidden shadow-2xl border border-borderwarm grid grid-cols-1 md:grid-cols-2 bg-white">
-            <!-- Left Festive Ayurveda Panel -->
-            <div class="bg-pine text-ivory p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
-              <div class="absolute top-6 right-8 text-gold star">✦</div>
-              <div class="absolute top-20 right-24 text-gold/70 text-xs star star-delay">✧</div>
-              <div class="absolute bottom-24 left-10 text-gold/60 text-sm star star-delay2">✦</div>
-              <div>
-                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/10 border border-gold/40 text-gold">
-                  ✦ Season's Greetings • Winter 2026
-                </span>
-                <h1 class="serif text-3xl sm:text-4xl font-bold mt-6 leading-tight">Vishwasakha<br/><span class="text-gold italic font-medium">Ayurveda</span></h1>
-                <p class="text-sm text-ivory/75 mt-3 max-w-sm leading-relaxed">Holistic Clinic Management System — seamlessly blending classical Ayurveda, festive warmth, and offline-ready precision.</p>
-              </div>
-              <div class="my-8 flex items-center justify-center">
-                <svg width="160" height="160" viewBox="0 0 160 160" fill="none">
-                  <circle cx="80" cy="80" r="64" stroke="#C49A3A" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.6"/>
-                  <circle cx="80" cy="80" r="48" stroke="#FAF8F3" stroke-width="1" opacity="0.25"/>
-                  <path d="M80 34 C92 56, 112 68, 80 112 C48 68, 68 56, 80 34 Z" fill="#C49A3A" opacity="0.88"/>
-                  <path d="M80 54 C104 60, 122 80, 80 112 C38 80, 56 60, 80 54 Z" stroke="#FAF8F3" stroke-width="1.5" fill="none"/>
-                  <circle cx="80" cy="24" r="3" fill="#9E2A2B"/>
-                  <circle cx="72" cy="28" r="2.5" fill="#9E2A2B"/>
-                  <circle cx="88" cy="28" r="2.5" fill="#9E2A2B"/>
-                </svg>
-              </div>
-              <div class="text-xs text-ivory/60 flex items-center justify-between border-t border-white/10 pt-4">
-                <span>Pune, Maharashtra</span>
-                <span>Vishwasakha Clinic</span>
-              </div>
-            </div>
+    function renderCalendarWidget() {
+      const year = calDate.getFullYear();
+      const month = calDate.getMonth();
+      const monthName = calDate.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+      const firstDay = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const todayStr = todayISO();
 
-            <!-- Right Login Form -->
-            <div class="p-8 sm:p-10 flex flex-col justify-center">
-              <div class="mb-6">
-                <h2 class="serif text-2xl font-bold text-pine">${show2faStep ? 'Master 2FA Verification' : 'Staff Sign In'}</h2>
-                <p class="text-xs text-stone-500 mt-1">${show2faStep ? 'Enter the 6-digit code from your Authenticator app.' : 'Choose your workspace role to continue.'}</p>
-              </div>
-              <form onsubmit="handleLoginSubmit(event)" class="space-y-4">
-                ${!show2faStep ? `
-                  <div>
-                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">Username</label>
-                    <input value="${loginRole === 'DOCTOR' ? 'dr.deshmukh' : loginRole === 'MASTER' ? 'master' : 'helper'}" readonly class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm bg-ivory" />
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">Password</label>
-                    <input type="password" value="••••••••••" readonly class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm bg-ivory" />
-                  </div>
-                  <div class="grid grid-cols-3 gap-2 pt-1">
-                    ${[['HELPER', 'Desk'], ['DOCTOR', 'Doctor'], ['MASTER', 'Master']].map(([r, lbl]) => `
-                      <button type="button" onclick="loginRole='${r}';render()" class="py-2 rounded-xl border text-xs font-semibold transition ${loginRole === r ? 'bg-pine text-ivory border-pine' : 'bg-ivory border-borderwarm text-stone-600 hover:bg-cream'}">${lbl}</button>
-                    `).join('')}
-                  </div>
-                ` : `
-                  <div>
-                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">6-Digit Authenticator Code</label>
-                    <input id="totpInput" maxlength="6" value="123456" placeholder="123456" class="w-full text-center text-2xl tracking-[0.35em] font-mono border border-gold rounded-xl px-4 py-3 bg-gold-soft/40 focus:outline-none" />
-                  </div>
-                  <button type="button" onclick="show2faStep=false;render()" class="text-xs text-stone-500 underline">← Back to Sign In</button>
-                `}
-                <button type="submit" class="w-full py-3 rounded-xl bg-pine text-ivory font-semibold text-sm hover:bg-pine-deep shadow-lg shadow-pine/15 transition">
-                  ${show2faStep ? 'Verify & Open Master Console →' : 'Sign In to Workspace →'}
-                </button>
-              </form>
+      const cells = [];
+      for (let i = 0; i < firstDay; i++) cells.push('<div></div>');
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isToday = iso === todayStr;
+        const isSel = iso === selectedCalDay;
+        const count = iso === todayStr ? state.appointments.length : 0;
+        cells.push(`
+          <button type="button" onclick="selectedCalDay='${iso}';render()" class="h-9 rounded-lg text-xs font-semibold flex flex-col items-center justify-center transition ${isSel ? 'bg-pine text-ivory' : isToday ? 'bg-gold-soft text-pine border border-gold' : 'hover:bg-cream text-stone-700'}">
+            <span>${d}</span>
+            ${count ? `<span class="w-1 h-1 rounded-full ${isSel ? 'bg-gold' : 'bg-pine'}"></span>` : ''}
+          </button>
+        `);
+      }
+
+      const daySlots = selectedCalDay === todayStr ? state.appointments : [];
+      return `
+        <div class="card p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="serif text-lg font-bold text-pine">Calendar &amp; Timetable</h3>
+              <p class="text-[11px] text-stone-500">${esc(monthName)}</p>
             </div>
+            <div class="flex gap-1">
+              <button type="button" onclick="calDate=new Date(calDate.getFullYear(),calDate.getMonth()-1,1);render()" class="px-2 py-1 rounded-lg border border-borderwarm text-xs hover:bg-cream">‹</button>
+              <button type="button" onclick="calDate=new Date();selectedCalDay=todayISO();render()" class="px-2 py-1 rounded-lg border border-borderwarm text-[11px] font-semibold hover:bg-cream">Today</button>
+              <button type="button" onclick="calDate=new Date(calDate.getFullYear(),calDate.getMonth()+1,1);render()" class="px-2 py-1 rounded-lg border border-borderwarm text-xs hover:bg-cream">›</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-stone-400">
+            <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+          </div>
+          <div class="grid grid-cols-7 gap-1">${cells.join('')}</div>
+          <div class="pt-3 border-t border-borderwarm space-y-2">
+            <div class="text-[11px] font-bold uppercase text-stone-500">Schedule • ${esc(selectedCalDay)}</div>
+            ${daySlots.length ? daySlots.map((a) => {
+              const pat = getPat(a.patientId);
+              return `<div class="flex items-center justify-between text-xs p-2 rounded-lg bg-ivory border border-borderwarm">
+                <div><span class="font-bold text-pine mr-1.5">${esc(a.time || a.token)}</span>${esc(pat?.name || 'Patient')}</div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sage-soft text-pine">${esc(a.status)}</span>
+              </div>`;
+            }).join('') : `<div class="text-xs text-stone-400">No appointments scheduled for this date.</div>`}
           </div>
         </div>
       `;
@@ -524,6 +768,7 @@
               </div>
             </div>
           </div>
+          ${renderCalendarWidget()}
         </div>
       `;
     }
@@ -674,68 +919,36 @@
       return `
         <div class="space-y-5 relative z-10">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-              <span class="px-3 py-1 rounded-full bg-sage-soft text-pine">● Available (${avail})</span>
-              <span class="px-3 py-1 rounded-full bg-gold-soft text-gold">● Occupied (${occ})</span>
-              <span class="px-3 py-1 rounded-full bg-blue-50 text-blue-700">● Cleaning (${clean})</span>
+            <div class="flex flex-wrap gap-2">
+              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-sage-soft text-pine">● Available (${avail})</span>
+              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-gold-soft text-gold">● Occupied (${occ})</span>
+              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">● Cleaning (${clean})</span>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             ${state.beds.map((b) => {
               const pat = b.patientId ? getPat(b.patientId) : null;
-              const border = b.status === 'AVAILABLE' ? 'border-borderwarm' : b.status === 'OCCUPIED' ? 'border-gold' : 'border-blue-200';
-              const badge = b.status === 'AVAILABLE' ? 'bg-sage-soft text-pine' : b.status === 'OCCUPIED' ? 'bg-gold-soft text-gold' : 'bg-blue-50 text-blue-700';
-              return `<div class="bg-white rounded-2xl border ${border} p-5 flex flex-col justify-between min-h-[210px] shadow-sm">
-                <div class="space-y-2">
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-semibold text-stone-500">${esc(b.code)}</span>
-                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge}">${b.status.charAt(0) + b.status.slice(1).toLowerCase()}</span>
+              const border = b.status === 'OCCUPIED' ? 'border-gold/50' : b.status === 'CLEANING' ? 'border-blue-200' : 'border-borderwarm';
+              const badge = b.status === 'OCCUPIED' ? 'bg-gold-soft text-gold' : b.status === 'CLEANING' ? 'bg-blue-50 text-blue-800' : 'bg-sage-soft text-pine';
+              const label = b.status === 'OCCUPIED' ? 'Occupied' : b.status === 'CLEANING' ? 'Cleaning' : 'Available';
+              return `
+                <div class="card p-4 flex flex-col justify-between border ${border}">
+                  <div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-mono text-stone-500">${esc(b.code)}</span>
+                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge}">${label}</span>
+                    </div>
+                    <h4 class="serif text-lg font-bold text-pine mt-1.5">${esc(b.type)}</h4>
+                    <div class="text-xs text-stone-600 mt-2">
+                      ${pat ? `<div class="font-semibold text-pine">${esc(pat.name)}</div><div class="text-stone-500 mt-0.5">${esc(b.note || 'Admitted')}</div>` : `<div class="text-stone-500">${b.status === 'CLEANING' ? 'Sanitization in progress' : 'Ready for admission'}</div>`}
+                    </div>
                   </div>
-                  <div class="serif text-lg font-bold text-pine leading-snug">${esc(b.type)}</div>
-                  ${pat ? `<div class="text-xs font-semibold text-pine pt-1">${esc(pat.name)}</div><div class="text-[11px] text-stone-500">${esc(b.note)}</div>` : `<div class="text-xs text-stone-500 pt-1">${b.status === 'CLEANING' ? 'Sanitization in progress' : 'Ready for admission'}</div>`}
+                  <div class="pt-4 mt-4 border-t border-borderwarm/70">
+                    ${b.status === 'OCCUPIED' ? `<button onclick="toast('Opening discharge settlement for ${esc(b.code)}')" class="w-full py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Discharge &amp; Settle</button>` : b.status === 'CLEANING' ? `<button onclick="markBedReady('${b.id}','${esc(b.code)}')" class="w-full py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold hover:bg-blue-100">Mark Ready</button>` : `<button onclick="toast('Select patient to admit to ${esc(b.code)}')" class="w-full py-2 rounded-xl bg-sage-soft border border-pine/15 text-pine text-xs font-semibold hover:bg-pine hover:text-ivory transition">Admit Patient</button>`}
+                  </div>
                 </div>
-                <div class="pt-4 mt-4 border-t border-borderwarm/70">
-                  ${b.status === 'OCCUPIED' ? `<button onclick="toast('Opening discharge settlement for ${b.code}')" class="w-full py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Discharge &amp; Settle</button>` : b.status === 'CLEANING' ? `<button onclick="const x=state.beds.find(z=>z.id==='${b.id}');x.status='AVAILABLE';save();render();toast('${b.code} is now Available');" class="w-full py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold hover:bg-blue-100">Mark Ready</button>` : `<button onclick="toast('Select patient to admit to ${b.code}')" class="w-full py-2 rounded-xl bg-sage-soft border border-pine/15 text-pine text-xs font-semibold hover:bg-pine hover:text-ivory transition">Admit Patient</button>`}
-                </div>
-              </div>`;
+              `;
             }).join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    function renderMasterView() {
-      const total = state.payments.reduce((s, p) => s + p.amount, 0);
-      return `
-        <div class="space-y-5">
-          <div class="rounded-2xl bg-pine-deep text-ivory p-6 border border-gold/30 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <span class="text-[11px] uppercase tracking-widest text-gold font-semibold">Executive Console</span>
-              <h2 class="serif text-3xl font-bold mt-1">Vishwasakha Analytics</h2>
-            </div>
-            <div class="text-right">
-              <div class="text-xs text-ivory/70">Total Recorded Revenue</div>
-              <div class="serif text-3xl font-bold text-gold">${inr(total)}</div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div class="card p-5">
-              <h3 class="serif text-lg font-bold text-pine mb-3">7-Day Revenue Trend</h3>
-              <svg viewBox="0 0 380 140" class="w-full h-36">
-                ${[2800, 3400, 2900, 4100, 3800, 4600, total].map((v, i) => {
-                  const h = Math.max(18, Math.round((v / Math.max(5000, total)) * 95));
-                  const x = 18 + i * 50;
-                  return `<rect x="${x}" y="${115 - h}" width="28" height="${h}" rx="6" fill="${i === 6 ? '#C49A3A' : '#2C5E46'}"/><text x="${x + 14}" y="132" font-size="10" text-anchor="middle" fill="#646b63">D${i + 1}</text>`;
-                }).join('')}
-              </svg>
-            </div>
-            <div class="card p-5">
-              <h3 class="serif text-lg font-bold text-pine mb-3">Live Audit &amp; Terminal Feed</h3>
-              <div class="space-y-2.5">
-                ${state.alerts.map((al) => `<div class="p-3 rounded-xl bg-ivory border border-borderwarm flex justify-between items-start gap-2 text-xs"><div><span class="font-bold text-gold mr-1.5">[${al.type}]</span>${esc(al.text)}</div><span class="text-stone-400 shrink-0">${al.time}</span></div>`).join('')}
-              </div>
-            </div>
           </div>
         </div>
       `;
@@ -761,7 +974,7 @@
                     <td class="py-2.5 text-xs">${i.category}</td>
                     <td class="py-2.5 text-right font-semibold ${i.stock <= 0 ? 'text-cranberry' : i.stock <= i.reorder ? 'text-gold' : 'text-pine'}">${i.stock} ${i.unit}</td>
                     <td class="py-2.5 text-right">
-                      <input type="number" min="0" value="${i.mrp}" onchange="const x=state.inventory.find(z=>z.id==='${i.id}');if(x){x.mrp=Number(this.value||0);save();toast('Updated MRP for '+x.name);}" class="w-24 text-right text-xs border border-borderwarm rounded-lg px-2 py-1 bg-ivory focus:outline-none focus:border-gold" />
+                      <input type="number" min="0" value="${i.mrp}" onchange="updateItemMrp('${i.id}', this.value)" class="w-24 text-right text-xs border border-borderwarm rounded-lg px-2 py-1 bg-ivory focus:outline-none focus:border-gold" />
                     </td>
                   </tr>
                 `).join('')}
@@ -783,10 +996,10 @@
             ${state.terminals.map((t) => `
               <div class="p-4 rounded-2xl border ${t.status === 'ONLINE' ? 'border-pine/20 bg-ivory' : 'border-cranberry/30 bg-cranberry-soft'} flex items-center justify-between gap-3">
                 <div>
-                  <div class="font-bold text-pine text-sm">${esc(t.label)}</div>
+                  <div class="font-semibold text-pine">${esc(t.label)}</div>
                   <div class="text-xs text-stone-500 mt-0.5">${esc(t.type)}</div>
                 </div>
-                <button onclick="const x=state.terminals.find(z=>z.id==='${t.id}');x.status=x.status==='ONLINE'?'OFFLINE':'ONLINE';save();render();toast(x.label+' is now '+x.status);" class="px-3 py-1.5 rounded-xl text-xs font-semibold ${t.status === 'ONLINE' ? 'bg-sage-soft text-pine' : 'bg-white text-cranberry border border-cranberry/20'}">${t.status}</button>
+                <button onclick="toggleTerminalStatus('${t.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold ${t.status === 'ONLINE' ? 'bg-sage-soft text-pine' : 'bg-white text-cranberry border border-cranberry/30'}">${esc(t.status)}</button>
               </div>
             `).join('')}
           </div>
@@ -794,107 +1007,179 @@
       `;
     }
 
-    function renderPatientLookup() {
-      const q = (masterSearch || '').trim().toLowerCase();
-      const list = state.patients.filter((p) => {
-        if (!q) return true;
-        return (
-          p.name.toLowerCase().includes(q) ||
-          p.phone.toLowerCase().includes(q) ||
-          p.code.toLowerCase().includes(q)
-        );
-      });
+    function renderMasterView() {
+      const totalRev = state.payments.reduce((s, p) => s + p.amount, 0);
+      const lowCount = state.inventory.filter((i) => i.stock <= i.reorder).length;
+      const occBeds = state.beds.filter((b) => b.status === 'OCCUPIED').length;
+      const onlinePos = state.terminals.filter((t) => t.status === 'ONLINE').length;
       return `
-        <div class="card p-5 space-y-4 relative z-10">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 class="serif text-xl font-bold text-pine">Patient Lookup</h3>
-              <p class="text-xs text-stone-500">Search patients by name, phone number, or UHID.</p>
-            </div>
-            <input
-              id="patSearchInput"
-              type="text"
-              value="${esc(masterSearch)}"
-              oninput="masterSearch=this.value;render();setTimeout(()=>{const el=document.getElementById('patSearchInput');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}},0);"
-              placeholder="Search name, phone or VA-1001..."
-              class="w-full sm:w-72 border border-borderwarm rounded-xl px-3.5 py-2 text-xs bg-ivory focus:outline-none focus:border-gold"
-            />
+        <div class="space-y-5 relative z-10">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Total Revenue</div><div class="serif text-3xl font-bold text-pine mt-1">${inr(totalRev)}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Active IPD Beds</div><div class="serif text-3xl font-bold text-gold mt-1">${occBeds} / ${state.beds.length}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Low / Out of Stock</div><div class="serif text-3xl font-bold text-cranberry mt-1">${lowCount}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Online POS Terminals</div><div class="serif text-3xl font-bold text-pine mt-1">${onlinePos} / ${state.terminals.length}</div></div>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm">
-                  <th class="py-2 text-left">UHID</th>
-                  <th class="py-2 text-left">Patient</th>
-                  <th class="py-2 text-left">Phone</th>
-                  <th class="py-2 text-left">Prakriti</th>
-                  <th class="py-2 text-left">Allergies</th>
-                  <th class="py-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-borderwarm">
-                ${list.map((p) => `
-                  <tr>
-                    <td class="py-3 font-mono text-xs text-stone-500">${esc(p.code)}</td>
-                    <td class="py-3"><div class="font-semibold text-pine">${esc(p.name)}</div><div class="text-xs text-stone-500">${p.age} yrs · ${p.gender === 'F' ? 'Female' : 'Male'}</div></td>
-                    <td class="py-3 text-xs">${esc(p.phone)}</td>
-                    <td class="py-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine">${esc(p.prakriti || '—')}</span></td>
-                    <td class="py-3 text-xs ${p.allergies && p.allergies !== 'None' ? 'text-cranberry font-semibold' : 'text-stone-500'}">${esc(p.allergies || 'None')}</td>
-                    <td class="py-3 text-right">
-                      <button onclick="const a=state.appointments.find(x=>x.patientId==='${p.id}');if(a){activeTab='doc-queue';activePatientAptId=a.id;render();}else{toast('No active appointment in queue for ${esc(p.name)}');}" class="px-3 py-1.5 rounded-lg bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Open EMR</button>
-                    </td>
-                  </tr>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            ${renderCalendarWidget()}
+            <div class="card p-5 space-y-3">
+              <h3 class="serif text-xl font-bold text-pine">Recent Alerts &amp; Activity</h3>
+              <div class="space-y-2">
+                ${state.alerts.map((al) => `
+                  <div class="p-3 rounded-xl bg-ivory border border-borderwarm flex items-start justify-between gap-2 text-xs">
+                    <div>
+                      <span class="font-bold text-pine mr-1.5">[${esc(al.type)}]</span>
+                      <span class="text-stone-700">${esc(al.text)}</span>
+                    </div>
+                    <span class="text-stone-400 shrink-0">${esc(al.time)}</span>
+                  </div>
                 `).join('')}
-                ${!list.length ? `<tr><td colspan="6" class="py-8 text-center text-xs text-stone-400">No patients match your search.</td></tr>` : ''}
-              </tbody>
-            </table>
+              </div>
+            </div>
           </div>
         </div>
       `;
     }
 
-    function renderInventoryView() {
-      const finished = state.inventory.filter((i) => i.stock <= 0);
-      const low = state.inventory.filter((i) => i.stock > 0 && i.stock <= i.reorder);
+    async function restockItem(id, qty) {
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch(`/inventory/items/${id}/restock`, { method: 'POST', body: JSON.stringify({ qty }) });
+        } catch (err) {
+          toast(err.message || 'Restock API error', true);
+        }
+      }
+      const x = state.inventory.find((z) => z.id === id);
+      if (x) {
+        x.stock += qty;
+        save();
+        render();
+        toast(`Restocked +${qty} ${x.name}`);
+      }
+    }
+
+    async function updateItemMrp(id, val) {
+      const mrp = Math.max(0, Number(val || 0));
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch(`/inventory/items/${id}/price`, { method: 'PATCH', body: JSON.stringify({ mrp }) });
+        } catch (err) {
+          toast(err.message || 'MRP update API error', true);
+        }
+      }
+      const x = state.inventory.find((z) => z.id === id);
+      if (x) {
+        x.mrp = mrp;
+        save();
+        toast(`Updated MRP for ${x.name}`);
+      }
+    }
+
+    async function toggleTerminalStatus(id) {
+      const x = state.terminals.find((z) => z.id === id);
+      if (!x) return;
+      const next = x.status === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch(`/terminals/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+        } catch (err) {
+          toast(err.message || 'Terminal update API error', true);
+        }
+      }
+      x.status = next;
+      save();
+      render();
+      toast(`${x.label} is now ${next}`);
+    }
+
+    async function markBedReady(bedId, code) {
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch(`/ipd/beds/${bedId}/ready`, { method: 'POST' });
+        } catch (err) {
+          toast(err.message || 'API update failed', true);
+        }
+      }
+      const x = state.beds.find((z) => z.id === bedId);
+      if (x) x.status = 'AVAILABLE';
+      save();
+      render();
+      toast(`${code} is now Available`);
+    }
+
+    async function createStaffUser(e) {
+      e.preventDefault();
+      const fullName = (document.getElementById('newUserName')?.value || '').trim();
+      const username = (document.getElementById('newUserUsername')?.value || '').trim().toLowerCase();
+      const password = (document.getElementById('newUserPass')?.value || '').trim();
+      const pin = (document.getElementById('newUserPin')?.value || '1234').trim();
+      const role = document.getElementById('newUserRole')?.value || 'HELPER';
+      if (!fullName || !username || !password) return toast('Name, username, and password are required', true);
+
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch('/auth/users', {
+            method: 'POST',
+            body: JSON.stringify({ fullName, username, password, pin, role })
+          });
+        } catch (err) {
+          return toast(err.message || 'Failed to create user', true);
+        }
+      }
+      state.users.push({ id: uid('USR'), username, role, name: fullName, title: role });
+      save();
+      toast(`Created ${role} login: ${username}`);
+      render();
+    }
+
+    function renderMasterUsers() {
       return `
-        <div class="space-y-5 relative z-10">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="card p-5 space-y-2.5">
-              <div class="text-[11px] font-bold uppercase text-cranberry">Finished / Out of Stock (${finished.length})</div>
-              ${finished.map((i) => `<div class="p-3 rounded-xl bg-cranberry-soft border border-cranberry/20 flex justify-between items-center text-xs"><span class="font-semibold text-cranberry">${esc(i.name)}</span><span class="font-bold text-cranberry">0 ${i.unit}</span></div>`).join('')}
-              ${!finished.length ? `<div class="text-xs text-stone-400">All items are in stock.</div>` : ''}
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 relative z-10">
+          <form onsubmit="createStaffUser(event)" class="card lg:col-span-5 p-5 space-y-3.5">
+            <div>
+              <h3 class="serif text-xl font-bold text-pine">Create Staff ID</h3>
+              <p class="text-xs text-stone-500">Create login credentials for Doctors, Desk staff, or another Master.</p>
             </div>
-            <div class="card p-5 space-y-2.5">
-              <div class="text-[11px] font-bold uppercase text-gold">Low Stock (${low.length})</div>
-              ${low.map((i) => `<div class="p-3 rounded-xl bg-gold-soft border border-gold/30 flex justify-between items-center text-xs"><span class="font-semibold text-pine">${esc(i.name)}</span><span class="font-bold text-gold">${i.stock} ${i.unit}</span></div>`).join('')}
-              ${!low.length ? `<div class="text-xs text-stone-400">No low-stock alerts.</div>` : ''}
+            <div>
+              <label class="text-[11px] font-semibold uppercase text-stone-500">Full Name</label>
+              <input id="newUserName" required placeholder="e.g. Dr. Sneha Patil" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" />
             </div>
-          </div>
-          <div class="card p-5 space-y-4">
-            <h3 class="serif text-xl font-bold text-pine">Inventory Catalogue</h3>
+            <div>
+              <label class="text-[11px] font-semibold uppercase text-stone-500">Username</label>
+              <input id="newUserUsername" required placeholder="e.g. dr.sneha" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-semibold uppercase text-stone-500">Password</label>
+                <input id="newUserPass" type="password" required placeholder="Strong password" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" />
+              </div>
+              <div>
+                <label class="text-[11px] font-semibold uppercase text-stone-500">Quick PIN</label>
+                <input id="newUserPin" maxlength="4" value="1234" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" />
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-semibold uppercase text-stone-500">Role</label>
+              <select id="newUserRole" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-white">
+                <option value="DOCTOR">Doctor</option>
+                <option value="HELPER">Desk / Helper</option>
+                <option value="MASTER">Master</option>
+              </select>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Create Login ID</button>
+          </form>
+
+          <div class="card lg:col-span-7 p-5 space-y-4">
+            <h3 class="serif text-xl font-bold text-pine">Existing Staff Accounts</h3>
             <div class="overflow-x-auto">
               <table class="w-full text-sm">
-                <thead>
-                  <tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm">
-                    <th class="py-2 text-left">SKU</th>
-                    <th class="py-2 text-left">Item</th>
-                    <th class="py-2 text-left">Category</th>
-                    <th class="py-2 text-right">Stock</th>
-                    <th class="py-2 text-right">MRP</th>
-                    <th class="py-2 text-right">Quick Restock</th>
-                  </tr>
-                </thead>
+                <thead><tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm"><th class="py-2 text-left">Name</th><th class="py-2 text-left">Username</th><th class="py-2 text-left">Role</th></tr></thead>
                 <tbody class="divide-y divide-borderwarm">
-                  ${state.inventory.map((i) => `
+                  ${state.users.map((u) => `
                     <tr>
-                      <td class="py-2.5 font-mono text-xs text-stone-500">${esc(i.sku)}</td>
-                      <td class="py-2.5 font-semibold text-pine">${esc(i.name)}</td>
-                      <td class="py-2.5 text-xs">${esc(i.category)}</td>
-                      <td class="py-2.5 text-right font-semibold ${i.stock <= 0 ? 'text-cranberry' : i.stock <= i.reorder ? 'text-gold' : 'text-pine'}">${i.stock} ${i.unit}</td>
-                      <td class="py-2.5 text-right text-xs font-medium">${inr(i.mrp)}</td>
-                      <td class="py-2.5 text-right">
-                        <button onclick="const x=state.inventory.find(z=>z.id==='${i.id}');if(x){x.stock+=5;save();render();toast('Added 5 '+x.unit+' to '+x.name);}" class="px-2.5 py-1 rounded-lg bg-sage-soft text-pine text-xs font-semibold hover:bg-pine hover:text-ivory transition">+5 ${i.unit}</button>
-                      </td>
+                      <td class="py-2.5 font-semibold text-pine">${esc(u.name)}</td>
+                      <td class="py-2.5 font-mono text-xs text-stone-500">${esc(u.username || u.role.toLowerCase())}</td>
+                      <td class="py-2.5"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine">${esc(u.role)}</span></td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -945,19 +1230,29 @@
         </div>
       `;
     }
-    function addDocRxItem() {
-      const id = document.getElementById('rxMedPick')?.value;
-      const qty = Math.max(1, Number(document.getElementById('rxQty')?.value || 1));
-      const dosage = (document.getElementById('rxDose')?.value || '').trim();
-      const it = getItem(id);
-      if (!it) return;
-      docRxDraft.push({ itemId: it.id, name: it.name, qty, mrp: it.mrp, dosage, stock: it.stock, reorder: it.reorder });
-      render();
-    }
 
-    function saveDoctorConsultation(aptId) {
+    async function saveDoctorConsultation(aptId) {
       const apt = state.appointments.find((a) => a.id === aptId);
       if (!apt) return;
+      const primaryComplaint = (document.getElementById('docComplaint')?.value || apt.complaint || '').trim();
+      const diagnosis = (document.getElementById('docDiagnosis')?.value || '').trim();
+      const notes = (document.getElementById('docNotes')?.value || '').trim();
+
+      if (API_BASE && liveMode) {
+        try {
+          await apiFetch('/visits', {
+            method: 'POST',
+            body: JSON.stringify({ patientId: apt.patientId, primaryComplaint, diagnosis, notes, rxMode: docRxMode })
+          });
+          await apiFetch(`/appointments/${apt.id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'COMPLETED' })
+          });
+        } catch (err) {
+          toast(err.message || 'Visit API error — saved locally', true);
+        }
+      }
+
       if (docRxMode === 'PRINTED' && docRxDraft.length > 0) {
         const doc = state.doctors.find((d) => d.id === apt.doctorId) || state.doctors[0];
         state.rxOrders.unshift({
@@ -996,7 +1291,8 @@
         else if (activeTab === 'ipd') content = renderIpdView();
         else content = renderDoctorView();
       } else {
-        if (activeTab === 'master-prices') content = renderMasterPrices();
+        if (activeTab === 'master-users') content = renderMasterUsers();
+        else if (activeTab === 'master-prices') content = renderMasterPrices();
         else if (activeTab === 'master-terminals') content = renderMasterTerminals();
         else if (activeTab === 'master-audit') content = renderDuesView();
         else content = renderMasterView();
@@ -1054,7 +1350,7 @@
               <div class="flex items-center gap-2">
                 <button onclick="openPinLock()" class="px-3 py-1.5 rounded-lg border border-borderwarm text-xs font-semibold text-stone-600 hover:bg-cream">🔒 PIN Lock</button>
                 <div class="px-3 py-1.5 rounded-full bg-ivory border border-borderwarm text-xs font-semibold text-pine">${esc(session.name)}</div>
-                <button onclick="session=null;render()" class="px-3 py-1.5 rounded-lg bg-cranberry-soft text-cranberry text-xs font-semibold hover:bg-cranberry/15">Sign Out</button>
+                <button onclick="localStorage.removeItem(TOKEN_KEY);session=null;render()" class="px-3 py-1.5 rounded-lg bg-cranberry-soft text-cranberry text-xs font-semibold hover:bg-cranberry/15">Sign Out</button>
               </div>
             </header>
             <main class="p-5 sm:p-6 max-w-7xl w-full mx-auto flex-1 relative z-10">${content}</main>

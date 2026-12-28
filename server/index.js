@@ -52,6 +52,25 @@ app.get('/api/terminals/detect', requireAuth(), async (_req, res) => {
   res.json({ selected: online || null, failedOver, terminals: rows });
 });
 
+// PATCH /api/terminals/:id/status — Master toggles POS terminal ONLINE / OFFLINE
+app.patch('/api/terminals/:id/status', requireAuth(['MASTER']), async (req, res) => {
+  try {
+    const status = String(req.body.status || '').toUpperCase();
+    if (!['ONLINE', 'OFFLINE'].includes(status)) {
+      return res.status(400).json({ error: 'status must be ONLINE or OFFLINE' });
+    }
+    const { rows } = await pool.query(
+      'UPDATE payment_terminals SET health_status = $1 WHERE id = $2 RETURNING *',
+      [status, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Terminal not found' });
+    io.emit('terminal:status', rows[0]);
+    res.json(rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ---------- Direct Meta WhatsApp Cloud API (Zero Middleman Fee) ----------
 app.post('/api/whatsapp/send', requireAuth(['HELPER', 'MASTER']), async (req, res) => {
   const { phone, templateName, messageText, triggerType } = req.body;
