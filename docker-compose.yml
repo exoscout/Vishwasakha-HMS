@@ -50,6 +50,7 @@ services:
       - ./coaching:/srv/coaching:ro
       - caddy_data:/data
       - caddy_config:/config
+      - ./app:/srv/app:ro
     depends_on:
       - api
     networks:

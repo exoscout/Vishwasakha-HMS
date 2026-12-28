@@ -11,9 +11,16 @@ encode gzip
 2. Staff HMS Webapp (API + Static Frontend)
 
 app.vishwasakhaayurveda.in {
-reverse_proxy api:4000
-encode gzip
-}
+      handle /api/* {
+          reverse_proxy api:4000
+      }
+      handle {
+          root * /srv/app
+          try_files {path} /index.html
+          file_server
+      }
+      encode gzip
+  }
 
 3. Dedicated API & Webhooks (Razorpay + Meta WhatsApp Cloud API)
 
@@ -22,10 +29,3 @@ reverse_proxy api:4000
 encode gzip
 }
 
-4. Coaching Classes Website (Videos stay on YouTube)
-
-yourcoachingdomain.in, www.yourcoachingdomain.in {
-root * /srv/coaching
-file_server
-encode gzip
-}
