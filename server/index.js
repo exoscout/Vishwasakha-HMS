@@ -14,6 +14,8 @@ const inventoryRoutes = require('./routes/inventory.routes');
 const ipdRoutes = require('./routes/ipd.routes');
 const billingRoutes = require('./routes/billing.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
+const appointmentRoutes = require('./routes/appointments.routes');
+const visitRoutes = require('./routes/visits.routes');
 
 const app = express();
 const server = http.createServer(app);
@@ -39,6 +41,8 @@ app.use('/api/inventory', inventoryRoutes);
 app.use('/api/ipd', ipdRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/appointments', appointmentRoutes);
+app.use('/api/visits', visitRoutes);
 
 // ---------- Smart Card Machine Auto-Detect ----------
 app.get('/api/terminals/detect', requireAuth(), async (_req, res) => {
