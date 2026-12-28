@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vishwasakha Ayurveda — Christmas Edition HMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ivory: '#FAF8F3',
+            cream: '#F3EFE6',
+            pine: '#1C4030',
+            'pine-deep': '#142E22',
+            sage: '#2C5E46',
+            'sage-soft': '#E7F0EB',
+            cranberry: '#9E2A2B',
+            'cranberry-soft': '#FDF2F2',
+            gold: '#C49A3A',
+            'gold-soft': '#FBF6E9',
+            borderwarm: '#E5DFD3'
+          },
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background: #FAF8F3; color: #1E2520; font-family: 'Inter', system-ui, sans-serif; }
+    .serif { font-family: 'Playfair Display', Georgia, serif; }
+    .card { background: #FFFFFF; border: 1px solid #E5DFD3; border-radius: 14px; box-shadow: 0 2px 10px rgba(28, 64, 48, 0.04); }
+    .gold-top { border-top: 3px solid #C49A3A; }
+    .bg-watermark {
+      position: fixed;
+      left: -40px;
+      bottom: -48px;
+      width: 640px;
+      height: 640px;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.13;
+      color: #A69268;
+    }
+    .sidebar { transition: width 0.22s ease; }
+    .nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: rgba(250, 248, 243, 0.82); transition: all 0.15s; white-space: nowrap; overflow: hidden; }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #FAF8F3; }
+    .nav-item.active { background: rgba(196, 154, 58, 0.22); color: #FAF8F3; border-left: 3px solid #C49A3A; font-weight: 600; box-shadow: 0 0 18px rgba(196, 154, 58, 0.14); }
+    .sidebar.collapsed .nav-label, .sidebar.collapsed .sidebar-hide { display: none; }
+    .sidebar.collapsed .nav-item { justify-content: center; padding: 10px; }
+    @keyframes twinkle { 0%, 100% { opacity: 0.35; transform: scale(0.95); } 50% { opacity: 1; transform: scale(1.1); } }
+    .star { animation: twinkle 3.2s ease-in-out infinite; }
+    .star-delay { animation-delay: 1.4s; }
+    .star-delay2 { animation-delay: 2.2s; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(20, 46, 34, 0.52); backdrop-filter: blur(3px); z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-backdrop.open { display: flex; }
+    .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; }
+    .toast { background: #142E22; color: #FAF8F3; border: 1px solid #C49A3A; padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
+    .toast.err { background: #9E2A2B; border-color: #FCA5A5; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <div id="app"></div>
+
+  <!-- Modal Container -->
+  <div id="modalBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div id="modalBox" class="bg-white border border-borderwarm rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script>
+    const STORAGE_KEY = 'vishwasakha_ayurveda_christmas_v1';
+    const CLINIC_UPI = 'vishwasakha@upi';
+
+    const todayISO = () => new Date().toISOString().split('T')[0];
+    const nowISO = () => new Date().toISOString();
+    const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+    function seedState() {
+      const t = todayISO();
+      return {
+        isOnline: true,
+        wifiVerified: true,
+        users: [
+          { id: 'u-helper', username: 'helper', pin: '1234', role: 'HELPER', name: 'Kavita Joshi', title: 'Reception Desk', doctorId: null },
+          { id: 'u-doc1', username: 'dr.deshmukh', pin: '1234', role: 'DOCTOR', name: 'Dr. Rajesh Deshmukh', title: 'Kayachikitsa & Panchakarma', doctorId: 'doc1' },
+          { id: 'u-master', username: 'master', pin: '1234', role: 'MASTER', name: 'Dr. Anand Kulkarni', title: 'Master Administrator', doctorId: null }
+        ],
+        doctors: [
+          { id: 'doc1', name: 'Dr. Rajesh Deshmukh', fee: 500, shift: '10:00 AM – 6:00 PM' },
+          { id: 'doc2', name: 'Dr. Meera Kulkarni', fee: 600, shift: '10:30 AM – 6:30 PM' }
+        ],
+        patients: [
+          { id: 'p1', code: 'VA-1001', name: 'Aarav Patil', age: 34, gender: 'M', phone: '9822011223', prakriti: 'Pitta-Vata', allergies: 'None' },
+          { id: 'p2', code: 'VA-1002', name: 'Snehal Joshi', age: 29, gender: 'F', phone: '9822044556', prakriti: 'Kapha-Pitta', allergies: 'Peanuts' },
+          { id: 'p3', code: 'VA-1003', name: 'Ramesh Gokhale', age: 58, gender: 'M', phone: '9822077889', prakriti: 'Vata', allergies: 'None' },
+          { id: 'p4', code: 'VA-1004', name: 'Priya Deshpande', age: 41, gender: 'F', phone: '9822099001', prakriti: 'Pitta', allergies: 'Sulfa drugs' }
+        ],
+        appointments: [
+          { id: 'a1', token: 'D1-01', patientId: 'p1', doctorId: 'doc1', complaint: 'Chronic acidity & winter fatigue', type: 'ONLINE', status: 'WAITING', time: '10:00 AM' },
+          { id: 'a2', token: 'D1-02', patientId: 'p2', doctorId: 'doc1', complaint: 'Knee stiffness (cold weather)', type: 'WALKIN', status: 'IN_CONSULTATION', time: '10:30 AM' },
+          { id: 'a3', token: 'D1-03', patientId: 'p4', doctorId: 'doc1', complaint: 'Skin dryness & glow consultation', type: 'ONLINE', status: 'WAITING', time: '11:00 AM' }
+        ],
+        inventory: [
+          { id: 'm1', sku: 'MED-ASH-01', name: 'Ashwagandha Churna 100g', category: 'MEDICINE', stock: 12, reorder: 6, mrp: 220, unit: 'jar' },
+          { id: 'm2', sku: 'MED-DAS-02', name: 'Dashamoola Kadha 200ml', category: 'MEDICINE', stock: 3, reorder: 8, mrp: 185, unit: 'bottle' },
+          { id: 'm3', sku: 'MED-TRI-03', name: 'Triphala Tablets (60s)', category: 'MEDICINE', stock: 4, reorder: 5, mrp: 160, unit: 'bottle' },
+          { id: 'm4', sku: 'MED-BRA-04', name: 'Brahmi Ghrita 100g', category: 'MEDICINE', stock: 0, reorder: 4, mrp: 390, unit: 'jar' },
+          { id: 'c1', sku: 'COS-KUM-01', name: 'Kumkumadi Tailam 30ml', category: 'COSMETIC', stock: 15, reorder: 6, mrp: 580, unit: 'bottle' },
+          { id: 'c2', sku: 'COS-NAG-02', name: 'Neem Aloe Face Gel', category: 'COSMETIC', stock: 0, reorder: 5, mrp: 240, unit: 'jar' }
+        ],
+        beds: [
+          { id: 'b1', code: 'PK-101', type: 'Panchakarma Deluxe', rate: 2500, status: 'OCCUPIED', patientId: 'p3', note: '7-day Basti & Abhyanga' },
+          { id: 'b2', code: 'PK-102', type: 'Panchakarma Deluxe', rate: 2500, status: 'AVAILABLE', patientId: null, note: '' },
+          { id: 'b3', code: 'GW-201', type: 'General Ward', rate: 1200, status: 'AVAILABLE', patientId: null, note: '' },
+          { id: 'b4', code: 'GW-202', type: 'General Ward', rate: 1200, status: 'CLEANING', patientId: null, note: '' }
+        ],
+        rxOrders: [
+          {
+            id: 'prx1', patientId: 'p1', doctorId: 'doc1', consultFee: 500, status: 'PENDING_DISPENSE',
+            items: [
+              { itemId: 'm1', name: 'Ashwagandha Churna 100g', qty: 2, mrp: 220, dosage: '1 tsp warm milk, Night' },
+              { itemId: 'm2', name: 'Dashamoola Kadha 200ml', qty: 1, mrp: 185, dosage: '15ml after meals' }
+            ]
+          }
+        ],
+        payments: [
+          { id: 'INV-1001', patient: 'Snehal Joshi', mode: 'UPI_QR', ref: '635200112233', amount: 1485, date: t },
+          { id: 'INV-1002', patient: 'Priya Deshpande', mode: 'POS_CARD', ref: 'RRN-884122 (****4821)', amount: 1240, date: t },
+          { id: 'INV-1003', patient: 'Ramesh Gokhale', mode: 'RAZORPAY', ref: 'pay_P9xK2mQ8rL', amount: 3000, date: t }
+        ],
+        terminals: [
+          { id: 't1', label: 'Desk-1 Smart POS (API)', type: 'SMART_CLOUD_API', status: 'ONLINE' },
+          { id: 't2', label: 'Backup 4G Standalone POS', type: 'MANUAL_STANDALONE', status: 'ONLINE' }
+        ],
+        alerts: [
+          { id: 'al1', type: 'INVENTORY', text: 'Brahmi Ghrita 100g & Neem Aloe Face Gel reached 0 stock', time: '10:15 AM' },
+          { id: 'al2', type: 'TERMINAL', text: 'Desk-1 Smart POS health check OK (auto-failover armed)', time: '09:50 AM' }
+        ]
+      };
+    }
+
+    let state = (() => {
+      try { const r = localStorage.getItem(STORAGE_KEY); if (r) return JSON.parse(r); } catch {}
+      const s = seedState(); localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); return s;
+    })();
+    const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
+
+    let session = null;
+    let sidebarCollapsed = false;
+    let activeTab = 'desk';
+    let loginRole = 'HELPER';
+    let show2faStep = false;
+    let activePatientAptId = null;
+    let docRxMode = 'PRINTED';
+    let docRxDraft = [];
+    let docRxPhotoName = '';
+    let billPrxId = null;
+    let billChannel = 'UPI_QR';
+    let billExtras = [];
+    let billDiscount = 0;
+    let invSubTab = 'alerts';
+    let masterSearch = '';
+
+    // Strictly isolated sidebar navigation per logged-in role
+    const ROLE_NAV = {
+      HELPER: [
+        { id: 'desk', label: 'Desk Queue & Inbox', icon: 'M3 12h18M3 6h18M3 18h18' },
+        { id: 'inventory', label: 'Inventory & Prep', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10' },
+        { id: 'ipd', label: 'IPD Beds Board', icon: 'M3 10h18v8H3zM3 14h18' },
+        { id: 'dues', label: 'Pending Dues & Ledger', icon: 'M12 8c-2 0-3 1-3 2s1 2 3 2 3 1 3 2-1 2-3 2m0-10v12' }
+      ],
+      DOCTOR: [
+        { id: 'doc-queue', label: 'My Queue', icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
+        { id: 'doc-patients', label: 'Patient Lookup', icon: 'M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z' },
+        { id: 'ipd', label: 'My IPD Patients', icon: 'M3 10h18v8H3zM3 14h18' }
+      ],
+      MASTER: [
+        { id: 'master-console', label: 'Executive Console', icon: 'M4 19h16M7 16V8m5 8V5m5 11v-6' },
+        { id: 'master-prices', label: 'Price Control & Items', icon: 'M7 7h10M7 12h10M7 17h6' },
+        { id: 'master-terminals', label: 'Card POS Terminals', icon: 'M3 7h18v10H3zM3 11h18' },
+        { id: 'master-audit', label: 'Audit & Payment Ledger', icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z' }
+      ]
+    };
+
+    function toast(msg, err = false) {
+      const w = document.getElementById('toastWrap');
+      const el = document.createElement('div');
+      el.className = 'toast' + (err ? ' err' : '');
+      el.textContent = msg;
+      w.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    function openModal(html) {
+      document.getElementById('modalBox').innerHTML = html;
+      document.getElementById('modalBackdrop').classList.add('open');
+    }
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.remove('open');
+    }
+
+    function getPat(id) { return state.patients.find((p) => p.id === id); }
+    function getItem(id) { return state.inventory.find((i) => i.id === id); }
+
+    function loginAs(role) {
+      const u = state.users.find((x) => x.role === role) || state.users[0];
+      if (role === 'MASTER' && !show2faStep) {
+        loginRole = 'MASTER';
+        show2faStep = true;
+        render();
+        return;
+      }
+      session = u;
+      show2faStep = false;
+      activePatientAptId = null;
+      activeTab = role === 'DOCTOR' ? 'doc-queue' : role === 'MASTER' ? 'master-console' : 'desk';
+      toast(`Welcome, ${u.name} 🎄`);
+      render();
+    }
+
+    function handleLoginSubmit(e) {
+      e.preventDefault();
+      if (loginRole === 'MASTER') {
+        if (!show2faStep) { show2faStep = true; render(); return; }
+        const code = (document.getElementById('totpInput')?.value || '').trim();
+        if (code.length !== 6) return toast('Enter a valid 6-digit Authenticator code.', true);
+      }
+      loginAs(loginRole);
+    }
+
+    function openPinLock() {
+      openModal(`
+        <div class="max-w-sm mx-auto text-center py-4">
+          <div class="w-12 h-12 rounded-full bg-gold-soft border border-gold text-gold mx-auto flex items-center justify-center mb-3">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3 class="serif text-xl font-bold text-pine">Session Locked</h3>
+          <p class="text-xs text-stone-500 mt-1 mb-4">Enter quick PIN (demo: <strong>1234</strong>) to resume ${esc(session.name)}.</p>
+          <input id="pinUnlock" type="password" maxlength="4" placeholder="••••" class="w-36 text-center text-xl tracking-widest border border-borderwarm rounded-xl px-3 py-2 mx-auto block focus:outline-none focus:border-gold" />
+          <div class="flex justify-center gap-2 mt-5">
+            <button onclick="session=null;closeModal();render()" class="px-4 py-2 rounded-xl border border-borderwarm text-xs font-semibold text-stone-600 hover:bg-cream">Switch User</button>
+            <button onclick="const v=document.getElementById('pinUnlock').value;if(v==='1234'){closeModal();toast('Unlocked');}else{toast('Incorrect PIN',true);}" class="px-5 py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Unlock Desk</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function waLink(phone, text) {
+      const p = String(phone || '').replace(/\D/g, '');
+      const full = p.startsWith('91') ? p : `91${p}`;
+      return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+    }
+
+    function openCheckoutModal(prxId) {
+      billPrxId = prxId;
+      billChannel = 'UPI_QR';
+      billExtras = [];
+      billDiscount = 0;
+      renderCheckoutModal();
+    }
+
+    function renderCheckoutModal() {
+      const prx = state.rxOrders.find((x) => x.id === billPrxId);
+      if (!prx) return;
+      const pat = getPat(prx.patientId);
+      const medTotal = prx.items.reduce((s, i) => s + i.mrp * i.qty, 0);
+      const extTotal = billExtras.reduce((s, i) => s + i.mrp * i.qty, 0);
+      const sub = prx.consultFee + medTotal + extTotal;
+      const net = Math.max(0, sub - billDiscount);
+      const cosmetics = state.inventory.filter((i) => i.category === 'COSMETIC');
+      const smartOnline = state.isOnline && state.terminals[0].status === 'ONLINE';
+
+      const rightPanel = billChannel === 'UPI_QR' ? `
+        <div class="bg-ivory border border-borderwarm rounded-2xl p-5 flex flex-col items-center text-center">
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine mb-2">0% Fee • Works Offline</span>
+          <div class="text-sm font-semibold text-pine mb-3">Own Dynamic UPI QR</div>
+          <div class="bg-white p-3 rounded-xl border border-gold shadow-sm">
+            <svg width="136" height="136" viewBox="0 0 100 100" fill="#1C4030">
+              <rect x="6" y="6" width="26" height="26" rx="3"/><rect x="12" y="12" width="14" height="14" fill="#fff"/><rect x="16" y="16" width="6" height="6"/>
+              <rect x="68" y="6" width="26" height="26" rx="3"/><rect x="74" y="12" width="14" height="14" fill="#fff"/><rect x="78" y="16" width="6" height="6"/>
+              <rect x="6" y="68" width="26" height="26" rx="3"/><rect x="12" y="74" width="14" height="14" fill="#fff"/><rect x="16" y="78" width="6" height="6"/>
+              <rect x="42" y="10" width="8" height="8"/><rect x="52" y="20" width="8" height="8"/><rect x="42" y="42" width="14" height="14" fill="#C49A3A"/>
+              <rect x="62" y="44" width="10" height="8"/><rect x="78" y="54" width="12" height="12"/><rect x="44" y="68" width="10" height="10"/>
+              <rect x="62" y="76" width="14" height="8"/><rect x="82" y="80" width="10" height="12"/><rect x="12" y="44" width="16" height="10"/>
+            </svg>
+          </div>
+          <div class="text-xs font-mono text-stone-500 mt-2">${CLINIC_UPI} • ${inr(net)}</div>
+          <input id="payRef" placeholder="UPI UTR Ref (12 digits)" class="mt-3 w-full border border-borderwarm rounded-xl px-3 py-2 text-xs bg-white focus:outline-none focus:border-gold" />
+        </div>
+      ` : billChannel === 'POS_CARD' ? `
+        <div class="bg-gold-soft border border-gold/40 rounded-2xl p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-pine">Auto-Detect Card POS</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${smartOnline ? 'bg-sage-soft text-pine' : 'bg-cranberry-soft text-cranberry'}">
+              ${smartOnline ? 'Smart API Active' : 'Backup 4G Failover'}
+            </span>
+          </div>
+          <p class="text-xs text-stone-600">${smartOnline ? 'Push ' + inr(net) + ' straight to Desk-1 Smart POS and auto-capture RRN + last 4 digits.' : 'Primary Smart POS offline — switched to Backup 4G Standalone POS manual entry.'}</p>
+          ${smartOnline ? `<button type="button" onclick="document.getElementById('posLast4').value='4821';document.getElementById('payRef').value='RRN-884122993';toast('Approved on Smart POS!')" class="w-full py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Push ${inr(net)} to Smart POS (Simulate)</button>` : ''}
+          <div class="grid grid-cols-2 gap-2">
+            <input id="posLast4" maxlength="4" placeholder="Last 4 digits" class="border border-borderwarm rounded-xl px-3 py-2 text-xs bg-white" />
+            <input id="payRef" placeholder="RRN / Auth Code" class="border border-borderwarm rounded-xl px-3 py-2 text-xs bg-white" />
+          </div>
+        </div>
+      ` : `
+        <div class="bg-ivory border border-borderwarm rounded-2xl p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-pine">Razorpay Payment Link</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine">Webhook Auto-Track</span>
+          </div>
+          <p class="text-xs text-stone-600">Share this payment link via WhatsApp for ${inr(net)} (Card / UPI / Netbanking).</p>
+          <input readonly value="https://rzp.io/i/${prx.id.toLowerCase()}" class="font-mono text-xs border border-borderwarm rounded-xl px-3 py-2 bg-white" />
+          <input id="payRef" placeholder="Razorpay Payment ID (e.g. pay_P9x...)" class="border border-borderwarm rounded-xl px-3 py-2 text-xs bg-white" />
+          <a target="_blank" href="${waLink(pat?.phone, `Namaste ${pat?.name}, Season's Greetings from Vishwasakha Ayurveda. Please complete your payment of ${inr(net)} here: https://rzp.io/i/${prx.id.toLowerCase()}`)}" class="w-full py-2 rounded-xl bg-sage text-ivory text-xs font-semibold text-center hover:bg-pine">Share Link on WhatsApp</a>
+        </div>
+      `;
+
+      openModal(`
+        <div class="flex items-start justify-between mb-4 pb-3 border-b border-borderwarm">
+          <div>
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-gold">Dispense &amp; Multi-Channel Checkout</span>
+            <h3 class="serif text-2xl font-bold text-pine">${esc(pat?.name)}</h3>
+          </div>
+          <button onclick="closeModal()" class="px-3 py-1.5 rounded-lg border border-borderwarm text-xs font-semibold hover:bg-cream">Close</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="flex flex-col gap-3">
+            <div class="bg-ivory border border-borderwarm rounded-2xl p-4 text-sm space-y-2">
+              <div class="flex justify-between"><span>Consultation Fee</span><strong>${inr(prx.consultFee)}</strong></div>
+              <div class="border-t border-dashed border-borderwarm pt-2">
+                <div class="text-[11px] font-bold text-sage uppercase mb-1.5">Auto-Appended Doctor Rx</div>
+                ${prx.items.map((m) => `<div class="flex justify-between text-xs py-0.5"><span>${esc(m.name)} × ${m.qty}</span><span class="font-medium">${inr(m.mrp * m.qty)}</span></div>`).join('')}
+              </div>
+              ${billExtras.length ? `<div class="border-t border-dashed border-borderwarm pt-2">
+                <div class="text-[11px] font-bold text-gold uppercase mb-1">Desk Cosmetics</div>
+                ${billExtras.map((c, idx) => `<div class="flex justify-between text-xs py-0.5"><span>${esc(c.name)} × ${c.qty}</span><span class="flex items-center gap-2">${inr(c.mrp * c.qty)} <button onclick="billExtras.splice(${idx},1);renderCheckoutModal()" class="text-cranberry font-bold">×</button></span></div>`).join('')}
+              </div>` : ''}
+            </div>
+            <div class="bg-gold-soft border border-gold/40 rounded-xl p-3">
+              <div class="text-[11px] font-bold text-gold uppercase mb-1.5">Add Desk Cosmetic Product</div>
+              <div class="flex gap-2">
+                <select id="cosPick" class="flex-1 text-xs border border-borderwarm rounded-lg px-2 py-1.5 bg-white">
+                  ${cosmetics.map((c) => `<option value="${c.id}">${esc(c.name)} — ${inr(c.mrp)} (${c.stock} left)</option>`).join('')}
+                </select>
+                <button type="button" onclick="const id=document.getElementById('cosPick').value;const it=getItem(id);if(it){billExtras.push({itemId:it.id,name:it.name,qty:1,mrp:it.mrp});renderCheckoutModal();}" class="px-3 py-1.5 rounded-lg bg-gold text-white text-xs font-semibold">Add</button>
+              </div>
+            </div>
+            <div class="bg-ivory border border-borderwarm rounded-xl p-3 flex items-center justify-between">
+              <span class="text-xs font-medium text-stone-600">Discount (₹)</span>
+              <input type="number" min="0" value="${billDiscount}" oninput="billDiscount=Number(this.value||0);renderCheckoutModal()" class="w-24 text-right text-xs border border-borderwarm rounded-lg px-2 py-1 bg-white" />
+            </div>
+            <div class="flex items-center justify-between px-1">
+              <span class="font-semibold text-stone-600">Net Payable</span>
+              <span class="serif text-2xl font-bold text-pine">${inr(net)}</span>
+            </div>
+          </div>
+          <div class="flex flex-col gap-3">
+            <div class="grid grid-cols-3 gap-2">
+              ${[['UPI_QR', 'UPI QR'], ['POS_CARD', 'Card POS'], ['RAZORPAY', 'Razorpay']].map(([k, lbl]) => `
+                <button type="button" onclick="billChannel='${k}';renderCheckoutModal()" class="py-2 rounded-xl border text-xs font-semibold transition ${billChannel === k ? 'bg-pine text-ivory border-pine' : 'bg-white border-borderwarm text-stone-600 hover:bg-cream'}">${lbl}</button>
+              `).join('')}
+            </div>
+            ${rightPanel}
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 mt-5 pt-3 border-t border-borderwarm">
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl border border-borderwarm text-xs font-semibold">Cancel</button>
+          <button onclick="completeCheckout('${prx.id}', ${net})" class="px-5 py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Confirm Dispense &amp; Mark Paid</button>
+        </div>
+      `);
+    }
+
+    function completeCheckout(prxId, net) {
+      const prx = state.rxOrders.find((x) => x.id === prxId);
+      if (!prx) return;
+      const ref = (document.getElementById('payRef')?.value || '').trim() || 'PAID-VERIFIED';
+      prx.status = 'DISPENSED';
+      state.payments.unshift({ id: `INV-${1001 + state.payments.length}`, patient: getPat(prx.patientId)?.name || '', mode: billChannel, ref, amount: net, date: todayISO() });
+      save();
+      closeModal();
+      toast(`Dispensed & paid ${inr(net)} via ${billChannel}!`);
+      render();
+    }
+
+    function renderLogin() {
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4 sm:p-8 bg-ivory">
+          <div class="w-full max-w-5xl rounded-3xl overflow-hidden shadow-2xl border border-borderwarm grid grid-cols-1 md:grid-cols-2 bg-white">
+            <!-- Left Festive Ayurveda Panel -->
+            <div class="bg-pine text-ivory p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
+              <div class="absolute top-6 right-8 text-gold star">✦</div>
+              <div class="absolute top-20 right-24 text-gold/70 text-xs star star-delay">✧</div>
+              <div class="absolute bottom-24 left-10 text-gold/60 text-sm star star-delay2">✦</div>
+              <div>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/10 border border-gold/40 text-gold">
+                  ✦ Season's Greetings • Winter 2026
+                </span>
+                <h1 class="serif text-3xl sm:text-4xl font-bold mt-6 leading-tight">Vishwasakha<br/><span class="text-gold italic font-medium">Ayurveda</span></h1>
+                <p class="text-sm text-ivory/75 mt-3 max-w-sm leading-relaxed">Holistic Clinic Management System — seamlessly blending classical Ayurveda, festive warmth, and offline-ready precision.</p>
+              </div>
+              <div class="my-8 flex items-center justify-center">
+                <svg width="160" height="160" viewBox="0 0 160 160" fill="none">
+                  <circle cx="80" cy="80" r="64" stroke="#C49A3A" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.6"/>
+                  <circle cx="80" cy="80" r="48" stroke="#FAF8F3" stroke-width="1" opacity="0.25"/>
+                  <path d="M80 34 C92 56, 112 68, 80 112 C48 68, 68 56, 80 34 Z" fill="#C49A3A" opacity="0.88"/>
+                  <path d="M80 54 C104 60, 122 80, 80 112 C38 80, 56 60, 80 54 Z" stroke="#FAF8F3" stroke-width="1.5" fill="none"/>
+                  <circle cx="80" cy="24" r="3" fill="#9E2A2B"/>
+                  <circle cx="72" cy="28" r="2.5" fill="#9E2A2B"/>
+                  <circle cx="88" cy="28" r="2.5" fill="#9E2A2B"/>
+                </svg>
+              </div>
+              <div class="text-xs text-ivory/60 flex items-center justify-between border-t border-white/10 pt-4">
+                <span>Pune, Maharashtra</span>
+                <span>Vishwasakha Clinic</span>
+              </div>
+            </div>
+
+            <!-- Right Login Form -->
+            <div class="p-8 sm:p-10 flex flex-col justify-center">
+              <div class="mb-6">
+                <h2 class="serif text-2xl font-bold text-pine">${show2faStep ? 'Master 2FA Verification' : 'Staff Sign In'}</h2>
+                <p class="text-xs text-stone-500 mt-1">${show2faStep ? 'Enter the 6-digit code from your Authenticator app.' : 'Choose your workspace role to continue.'}</p>
+              </div>
+              <form onsubmit="handleLoginSubmit(event)" class="space-y-4">
+                ${!show2faStep ? `
+                  <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">Username</label>
+                    <input value="${loginRole === 'DOCTOR' ? 'dr.deshmukh' : loginRole === 'MASTER' ? 'master' : 'helper'}" readonly class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm bg-ivory" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">Password</label>
+                    <input type="password" value="••••••••••" readonly class="w-full border border-borderwarm rounded-xl px-3.5 py-2.5 text-sm bg-ivory" />
+                  </div>
+                  <div class="grid grid-cols-3 gap-2 pt-1">
+                    ${[['HELPER', 'Desk'], ['DOCTOR', 'Doctor'], ['MASTER', 'Master']].map(([r, lbl]) => `
+                      <button type="button" onclick="loginRole='${r}';render()" class="py-2 rounded-xl border text-xs font-semibold transition ${loginRole === r ? 'bg-pine text-ivory border-pine' : 'bg-ivory border-borderwarm text-stone-600 hover:bg-cream'}">${lbl}</button>
+                    `).join('')}
+                  </div>
+                ` : `
+                  <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">6-Digit Authenticator Code</label>
+                    <input id="totpInput" maxlength="6" value="123456" placeholder="123456" class="w-full text-center text-2xl tracking-[0.35em] font-mono border border-gold rounded-xl px-4 py-3 bg-gold-soft/40 focus:outline-none" />
+                  </div>
+                  <button type="button" onclick="show2faStep=false;render()" class="text-xs text-stone-500 underline">← Back to Sign In</button>
+                `}
+                <button type="submit" class="w-full py-3 rounded-xl bg-pine text-ivory font-semibold text-sm hover:bg-pine-deep shadow-lg shadow-pine/15 transition">
+                  ${show2faStep ? 'Verify & Open Master Console →' : 'Sign In to Workspace →'}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDeskView() {
+      const finished = state.inventory.filter((i) => i.stock <= 0);
+      const low = state.inventory.filter((i) => i.stock > 0 && i.stock <= i.reorder);
+      const todayRev = state.payments.reduce((s, p) => s + p.amount, 0);
+      return `
+        <div class="space-y-5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Waiting Patients</div><div class="serif text-3xl font-bold text-pine mt-1">${state.appointments.filter((a) => a.status === 'WAITING').length}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Pending Rx Orders</div><div class="serif text-3xl font-bold text-gold mt-1">${state.rxOrders.filter((x) => x.status === 'PENDING_DISPENSE').length}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Today's Revenue</div><div class="serif text-3xl font-bold text-pine mt-1">${inr(todayRev)}</div></div>
+            <div class="card gold-top p-4"><div class="text-[11px] uppercase font-semibold text-stone-500">Low / Finished Stock</div><div class="serif text-3xl font-bold text-cranberry mt-1">${finished.length + low.length}</div></div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="card lg:col-span-2 p-5">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="serif text-xl font-bold text-pine">Patient Queue &amp; WhatsApp Desk</h3>
+                  <p class="text-xs text-stone-500">Sequential tokens with 1-click manual wa.me reminder fallback.</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gold-soft text-gold border border-gold/30">Season's Greetings</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                  <thead><tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm"><th class="py-2 text-left">Token</th><th class="py-2 text-left">Patient</th><th class="py-2 text-left">Status</th><th class="py-2 text-right">Actions</th></tr></thead>
+                  <tbody class="divide-y divide-borderwarm">
+                    ${state.appointments.map((a) => {
+                      const pat = getPat(a.patientId);
+                      return `<tr>
+                        <td class="py-3 font-bold text-pine">${a.token}</td>
+                        <td class="py-3"><div class="font-semibold">${esc(pat?.name)}</div><div class="text-xs text-stone-500">${esc(a.complaint)}</div></td>
+                        <td class="py-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${a.status === 'IN_CONSULTATION' ? 'bg-gold-soft text-gold' : 'bg-sage-soft text-pine'}">${a.status}</span></td>
+                        <td class="py-3 text-right space-x-1.5 whitespace-nowrap">
+                          <a target="_blank" href="${waLink(pat?.phone, `Namaste ${pat?.name}, Season's Greetings from Vishwasakha Ayurveda. Your token ${a.token} is ready.`)}" class="inline-flex px-2.5 py-1 rounded-lg border border-borderwarm text-xs font-medium hover:bg-cream">Send WhatsApp</a>
+                          ${a.patientId === 'p1' && state.rxOrders.some((x) => x.status === 'PENDING_DISPENSE') ? `<button onclick="openCheckoutModal('prx1')" class="px-2.5 py-1 rounded-lg bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Dispense &amp; Bill</button>` : ''}
+                        </td>
+                      </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card p-5 space-y-4">
+              <h3 class="serif text-xl font-bold text-pine">Inventory Alerts</h3>
+              <div>
+                <div class="text-[11px] font-bold uppercase text-cranberry mb-2">Finished / Out of Stock (${finished.length})</div>
+                <div class="space-y-2">
+                  ${finished.map((i) => `<div class="p-2.5 rounded-xl bg-cranberry-soft border border-cranberry/20 flex justify-between items-center text-xs"><span class="font-semibold text-cranberry">${esc(i.name)}</span><span class="font-bold text-cranberry">0 ${i.unit}</span></div>`).join('')}
+                </div>
+              </div>
+              <div>
+                <div class="text-[11px] font-bold uppercase text-gold mb-2">Low Stock (${low.length})</div>
+                <div class="space-y-2">
+                  ${low.map((i) => `<div class="p-2.5 rounded-xl bg-gold-soft border border-gold/30 flex justify-between items-center text-xs"><span class="font-semibold text-pine">${esc(i.name)}</span><span class="font-bold text-gold">${i.stock} ${i.unit}</span></div>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDoctorView() {
+      if (activePatientAptId) {
+        const apt = state.appointments.find((a) => a.id === activePatientAptId);
+        const pat = getPat(apt?.patientId);
+        const meds = state.inventory.filter((i) => i.category === 'MEDICINE');
+        const initials = (pat?.name || 'P').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+        return `
+          <div class="space-y-5 relative z-10">
+            <div class="flex items-center justify-between">
+              <button onclick="activePatientAptId=null;docRxDraft=[];docRxPhotoName='';render()" class="px-3.5 py-1.5 rounded-xl border border-borderwarm bg-white text-xs font-semibold hover:bg-cream">← Back to Queue</button>
+            </div>
+
+            <!-- Patient Summary Banner (Reference Style) -->
+            <div class="card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+              <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-full bg-pine text-ivory flex items-center justify-center font-bold serif text-lg shrink-0">${esc(initials)}</div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="serif text-xl font-bold text-pine">${esc(pat?.name)}</h3>
+                    <span class="text-xs text-stone-500">· ${pat?.age} yrs, ${pat?.gender === 'F' ? 'Female' : 'Male'}</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine">Prakriti: ${esc(pat?.prakriti)}</span>
+                  </div>
+                  <div class="text-xs text-stone-500 mt-1">UHID: ${esc(pat?.code)} · Phone: ${esc(pat?.phone)}</div>
+                </div>
+              </div>
+              <div class="px-4 py-2.5 rounded-xl border ${pat?.allergies && pat.allergies !== 'None' ? 'bg-cranberry-soft border-cranberry/25 text-cranberry' : 'bg-sage-soft border-pine/15 text-pine'} text-xs min-w-[200px]">
+                <div class="text-[10px] font-bold uppercase tracking-wider opacity-80">Known Allergies</div>
+                <div class="font-semibold mt-0.5">${esc(pat?.allergies || 'None')}</div>
+              </div>
+            </div>
+
+            <!-- 2-Column Reference EMR Layout -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <!-- Left: Clinical Consultation -->
+              <div class="card lg:col-span-6 p-5 space-y-4">
+                <h3 class="serif text-xl font-bold text-pine">Clinical Consultation</h3>
+                <div class="grid grid-cols-3 gap-3">
+                  <div><label class="text-[11px] font-semibold text-stone-500">Nadi</label><input placeholder="74 bpm" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" /></div>
+                  <div><label class="text-[11px] font-semibold text-stone-500">BP</label><input placeholder="120 / 80" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" /></div>
+                  <div><label class="text-[11px] font-semibold text-stone-500">Weight</label><input placeholder="68 kg" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-xs mt-1 bg-ivory focus:outline-none focus:border-gold" /></div>
+                </div>
+                <div>
+                  <label class="text-[11px] font-semibold text-stone-500">Chief Complaints &amp; History</label>
+                  <textarea id="docComplaint" rows="3" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-sm mt-1 bg-ivory focus:outline-none focus:border-gold">${esc(apt?.complaint)}</textarea>
+                </div>
+                <div>
+                  <label class="text-[11px] font-semibold text-stone-500">Ayurvedic Diagnosis</label>
+                  <input id="docDiagnosis" placeholder="e.g. Amlapitta / Manyastambha" class="w-full border border-borderwarm rounded-xl px-3 py-2 text-sm mt-1 bg-ivory focus:outline-none focus:border-gold" />
+                </div>
+                <div>
+                  <label class="text-[11px] font-semibold text-stone-500">Panchakarma &amp; Pathya Advice</label>
+                  <textarea id="docNotes" rows="2" placeholder="Warm water, early dinner, therapy notes..." class="w-full border border-borderwarm rounded-xl px-3 py-2 text-sm mt-1 bg-ivory focus:outline-none focus:border-gold"></textarea>
+                </div>
+              </div>
+
+              <!-- Right: Prescription -->
+              <div class="card lg:col-span-6 p-5 flex flex-col justify-between gap-4">
+                <div class="space-y-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="serif text-xl font-bold text-pine">Prescription</h3>
+                    <div class="flex bg-ivory border border-borderwarm rounded-xl p-1 gap-1">
+                      <button type="button" onclick="docRxMode='PRINTED';render()" class="px-3 py-1 rounded-lg text-xs font-semibold transition ${docRxMode === 'PRINTED' ? 'bg-pine text-ivory' : 'text-stone-600'}">Printed Rx</button>
+                      <button type="button" onclick="docRxMode='WRITTEN';render()" class="px-3 py-1 rounded-lg text-xs font-semibold transition ${docRxMode === 'WRITTEN' ? 'bg-pine text-ivory' : 'text-stone-600'}">Written Rx</button>
+                    </div>
+                  </div>
+
+                  ${docRxMode === 'PRINTED' ? `
+                    <div class="space-y-2.5">
+                      ${docRxDraft.map((d, idx) => {
+                        const rowBg = d.stock <= 0 ? 'bg-cranberry-soft border-cranberry/20' : d.stock <= d.reorder ? 'bg-gold-soft/70 border-gold/30' : 'bg-ivory border-borderwarm';
+                        const badge = d.stock <= 0 ? 'bg-white text-cranberry border border-cranberry/20' : d.stock <= d.reorder ? 'bg-white text-gold border border-gold/30' : 'bg-sage-soft text-pine';
+                        const statusTxt = d.stock <= 0 ? 'Out of Stock' : d.stock <= d.reorder ? 'Low Stock' : 'In Stock';
+                        return `<div class="flex items-center justify-between p-3 rounded-xl border ${rowBg} text-xs gap-2">
+                          <div class="min-w-0">
+                            <div class="font-semibold text-pine">${idx + 1}. ${esc(d.name)} × ${d.qty}</div>
+                            <div class="text-stone-500 mt-0.5">${esc(d.dosage || 'As directed')}</div>
+                          </div>
+                          <div class="flex items-center gap-2 shrink-0">
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge}">${statusTxt}</span>
+                            <button type="button" onclick="docRxDraft.splice(${idx},1);render()" class="text-cranberry font-bold text-sm leading-none px-1">×</button>
+                          </div>
+                        </div>`;
+                      }).join('')}
+                      ${!docRxDraft.length ? `<div class="text-xs text-stone-400 text-center py-6 border border-dashed border-borderwarm rounded-xl">No formulations added yet.</div>` : ''}
+                    </div>
+                    <div class="pt-2 border-t border-borderwarm space-y-2">
+                      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <select id="rxMedPick" class="sm:col-span-6 text-xs border border-borderwarm rounded-xl px-2.5 py-2 bg-white">
+                          ${meds.map((m) => `<option value="${m.id}">${esc(m.name)} — ${inr(m.mrp)}</option>`).join('')}
+                        </select>
+                        <input id="rxQty" type="number" min="1" value="1" class="sm:col-span-2 text-xs border border-borderwarm rounded-xl px-2.5 py-2 bg-white" placeholder="Qty" />
+                        <input id="rxDose" class="sm:col-span-4 text-xs border border-borderwarm rounded-xl px-2.5 py-2 bg-white" placeholder="Dosage" />
+                      </div>
+                      <button type="button" onclick="addDocRxItem()" class="w-full py-2.5 rounded-xl border border-dashed border-pine/30 text-pine text-xs font-semibold hover:bg-sage-soft transition">+ Add Formulation to Rx</button>
+                    </div>
+                  ` : `
+                    <div class="bg-gold-soft/50 border border-gold/40 rounded-2xl p-5 space-y-3 text-center">
+                      <div class="text-xs font-bold uppercase tracking-wider text-pine">Written Prescription Pad</div>
+                      <p class="text-xs text-stone-600">Attach a photo of the handwritten prescription pad.</p>
+                      <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-gold/50 text-xs font-semibold text-pine cursor-pointer hover:bg-cream">
+                        <input type="file" accept="image/*" class="hidden" onchange="docRxPhotoName=this.files?.[0]?.name||'';render();toast('Rx pad photo attached!')" />
+                        ${docRxPhotoName ? '✓ ' + esc(docRxPhotoName) : 'Upload Photo'}
+                      </label>
+                    </div>
+                  `}
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Action Bar (Reference Style) -->
+            <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+              <div class="text-xs text-stone-500">Cabin 1 Terminal</div>
+              <div class="flex items-center gap-2.5">
+                <button type="button" onclick="toast('Draft saved')" class="px-4 py-2 rounded-xl bg-cream border border-borderwarm text-xs font-semibold text-pine hover:bg-borderwarm/50">Save Draft</button>
+                <button type="button" onclick="saveDoctorConsultation('${apt?.id}')" class="px-5 py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Save &amp; Send Rx to Desk</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="card p-5 relative z-10">
+          <div class="flex items-center justify-between mb-4">
+            <div><h3 class="serif text-xl font-bold text-pine">Doctor Queue</h3><p class="text-xs text-stone-500">Select a patient to open the consultation workspace.</p></div>
+            <button onclick="toast('Check-in recorded')" class="px-3.5 py-2 rounded-xl bg-sage-soft text-pine text-xs font-semibold border border-pine/20">Check In</button>
+          </div>
+          <div class="space-y-2.5">
+            ${state.appointments.map((a) => {
+              const pat = getPat(a.patientId);
+              return `<div class="flex items-center justify-between p-3.5 rounded-xl bg-ivory border border-borderwarm">
+                <div><span class="font-bold text-pine mr-2">${a.token}</span><strong>${esc(pat?.name)}</strong><div class="text-xs text-stone-500 mt-0.5">${esc(a.complaint)}</div></div>
+                <button onclick="activePatientAptId='${a.id}';render()" class="px-3.5 py-1.5 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Open Patient →</button>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderIpdView() {
+      const avail = state.beds.filter((b) => b.status === 'AVAILABLE').length;
+      const occ = state.beds.filter((b) => b.status === 'OCCUPIED').length;
+      const clean = state.beds.filter((b) => b.status === 'CLEANING').length;
+      return `
+        <div class="space-y-5 relative z-10">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <span class="px-3 py-1 rounded-full bg-sage-soft text-pine">● Available (${avail})</span>
+              <span class="px-3 py-1 rounded-full bg-gold-soft text-gold">● Occupied (${occ})</span>
+              <span class="px-3 py-1 rounded-full bg-blue-50 text-blue-700">● Cleaning (${clean})</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            ${state.beds.map((b) => {
+              const pat = b.patientId ? getPat(b.patientId) : null;
+              const border = b.status === 'AVAILABLE' ? 'border-borderwarm' : b.status === 'OCCUPIED' ? 'border-gold' : 'border-blue-200';
+              const badge = b.status === 'AVAILABLE' ? 'bg-sage-soft text-pine' : b.status === 'OCCUPIED' ? 'bg-gold-soft text-gold' : 'bg-blue-50 text-blue-700';
+              return `<div class="bg-white rounded-2xl border ${border} p-5 flex flex-col justify-between min-h-[210px] shadow-sm">
+                <div class="space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-xs font-semibold text-stone-500">${esc(b.code)}</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge}">${b.status.charAt(0) + b.status.slice(1).toLowerCase()}</span>
+                  </div>
+                  <div class="serif text-lg font-bold text-pine leading-snug">${esc(b.type)}</div>
+                  ${pat ? `<div class="text-xs font-semibold text-pine pt-1">${esc(pat.name)}</div><div class="text-[11px] text-stone-500">${esc(b.note)}</div>` : `<div class="text-xs text-stone-500 pt-1">${b.status === 'CLEANING' ? 'Sanitization in progress' : 'Ready for admission'}</div>`}
+                </div>
+                <div class="pt-4 mt-4 border-t border-borderwarm/70">
+                  ${b.status === 'OCCUPIED' ? `<button onclick="toast('Opening discharge settlement for ${b.code}')" class="w-full py-2 rounded-xl bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Discharge &amp; Settle</button>` : b.status === 'CLEANING' ? `<button onclick="const x=state.beds.find(z=>z.id==='${b.id}');x.status='AVAILABLE';save();render();toast('${b.code} is now Available');" class="w-full py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold hover:bg-blue-100">Mark Ready</button>` : `<button onclick="toast('Select patient to admit to ${b.code}')" class="w-full py-2 rounded-xl bg-sage-soft border border-pine/15 text-pine text-xs font-semibold hover:bg-pine hover:text-ivory transition">Admit Patient</button>`}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMasterView() {
+      const total = state.payments.reduce((s, p) => s + p.amount, 0);
+      return `
+        <div class="space-y-5">
+          <div class="rounded-2xl bg-pine-deep text-ivory p-6 border border-gold/30 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span class="text-[11px] uppercase tracking-widest text-gold font-semibold">Executive Console</span>
+              <h2 class="serif text-3xl font-bold mt-1">Vishwasakha Analytics</h2>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-ivory/70">Total Recorded Revenue</div>
+              <div class="serif text-3xl font-bold text-gold">${inr(total)}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="card p-5">
+              <h3 class="serif text-lg font-bold text-pine mb-3">7-Day Revenue Trend</h3>
+              <svg viewBox="0 0 380 140" class="w-full h-36">
+                ${[2800, 3400, 2900, 4100, 3800, 4600, total].map((v, i) => {
+                  const h = Math.max(18, Math.round((v / Math.max(5000, total)) * 95));
+                  const x = 18 + i * 50;
+                  return `<rect x="${x}" y="${115 - h}" width="28" height="${h}" rx="6" fill="${i === 6 ? '#C49A3A' : '#2C5E46'}"/><text x="${x + 14}" y="132" font-size="10" text-anchor="middle" fill="#646b63">D${i + 1}</text>`;
+                }).join('')}
+              </svg>
+            </div>
+            <div class="card p-5">
+              <h3 class="serif text-lg font-bold text-pine mb-3">Live Audit &amp; Terminal Feed</h3>
+              <div class="space-y-2.5">
+                ${state.alerts.map((al) => `<div class="p-3 rounded-xl bg-ivory border border-borderwarm flex justify-between items-start gap-2 text-xs"><div><span class="font-bold text-gold mr-1.5">[${al.type}]</span>${esc(al.text)}</div><span class="text-stone-400 shrink-0">${al.time}</span></div>`).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMasterPrices() {
+      return `
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="serif text-xl font-bold text-pine">Price Control &amp; Product Lineup</h3>
+              <p class="text-xs text-stone-500">Update MRP across medicines and cosmetics.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm"><th class="py-2 text-left">SKU</th><th class="py-2 text-left">Product</th><th class="py-2 text-left">Category</th><th class="py-2 text-right">Stock</th><th class="py-2 text-right">MRP</th></tr></thead>
+              <tbody class="divide-y divide-borderwarm">
+                ${state.inventory.map((i) => `
+                  <tr>
+                    <td class="py-2.5 font-mono text-xs text-stone-500">${esc(i.sku)}</td>
+                    <td class="py-2.5 font-semibold text-pine">${esc(i.name)}</td>
+                    <td class="py-2.5 text-xs">${i.category}</td>
+                    <td class="py-2.5 text-right font-semibold ${i.stock <= 0 ? 'text-cranberry' : i.stock <= i.reorder ? 'text-gold' : 'text-pine'}">${i.stock} ${i.unit}</td>
+                    <td class="py-2.5 text-right">
+                      <input type="number" min="0" value="${i.mrp}" onchange="const x=state.inventory.find(z=>z.id==='${i.id}');if(x){x.mrp=Number(this.value||0);save();toast('Updated MRP for '+x.name);}" class="w-24 text-right text-xs border border-borderwarm rounded-lg px-2 py-1 bg-ivory focus:outline-none focus:border-gold" />
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMasterTerminals() {
+      return `
+        <div class="card p-5 space-y-4">
+          <div>
+            <h3 class="serif text-xl font-bold text-pine">Card POS Terminals</h3>
+            <p class="text-xs text-stone-500">Toggle primary Smart POS status to test automatic failover to Backup 4G Standalone POS.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${state.terminals.map((t) => `
+              <div class="p-4 rounded-2xl border ${t.status === 'ONLINE' ? 'border-pine/20 bg-ivory' : 'border-cranberry/30 bg-cranberry-soft'} flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold text-pine text-sm">${esc(t.label)}</div>
+                  <div class="text-xs text-stone-500 mt-0.5">${esc(t.type)}</div>
+                </div>
+                <button onclick="const x=state.terminals.find(z=>z.id==='${t.id}');x.status=x.status==='ONLINE'?'OFFLINE':'ONLINE';save();render();toast(x.label+' is now '+x.status);" class="px-3 py-1.5 rounded-xl text-xs font-semibold ${t.status === 'ONLINE' ? 'bg-sage-soft text-pine' : 'bg-white text-cranberry border border-cranberry/20'}">${t.status}</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPatientLookup() {
+      const q = (masterSearch || '').trim().toLowerCase();
+      const list = state.patients.filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.phone.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q)
+        );
+      });
+      return `
+        <div class="card p-5 space-y-4 relative z-10">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="serif text-xl font-bold text-pine">Patient Lookup</h3>
+              <p class="text-xs text-stone-500">Search patients by name, phone number, or UHID.</p>
+            </div>
+            <input
+              id="patSearchInput"
+              type="text"
+              value="${esc(masterSearch)}"
+              oninput="masterSearch=this.value;render();setTimeout(()=>{const el=document.getElementById('patSearchInput');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}},0);"
+              placeholder="Search name, phone or VA-1001..."
+              class="w-full sm:w-72 border border-borderwarm rounded-xl px-3.5 py-2 text-xs bg-ivory focus:outline-none focus:border-gold"
+            />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm">
+                  <th class="py-2 text-left">UHID</th>
+                  <th class="py-2 text-left">Patient</th>
+                  <th class="py-2 text-left">Phone</th>
+                  <th class="py-2 text-left">Prakriti</th>
+                  <th class="py-2 text-left">Allergies</th>
+                  <th class="py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-borderwarm">
+                ${list.map((p) => `
+                  <tr>
+                    <td class="py-3 font-mono text-xs text-stone-500">${esc(p.code)}</td>
+                    <td class="py-3"><div class="font-semibold text-pine">${esc(p.name)}</div><div class="text-xs text-stone-500">${p.age} yrs · ${p.gender === 'F' ? 'Female' : 'Male'}</div></td>
+                    <td class="py-3 text-xs">${esc(p.phone)}</td>
+                    <td class="py-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-soft text-pine">${esc(p.prakriti || '—')}</span></td>
+                    <td class="py-3 text-xs ${p.allergies && p.allergies !== 'None' ? 'text-cranberry font-semibold' : 'text-stone-500'}">${esc(p.allergies || 'None')}</td>
+                    <td class="py-3 text-right">
+                      <button onclick="const a=state.appointments.find(x=>x.patientId==='${p.id}');if(a){activeTab='doc-queue';activePatientAptId=a.id;render();}else{toast('No active appointment in queue for ${esc(p.name)}');}" class="px-3 py-1.5 rounded-lg bg-pine text-ivory text-xs font-semibold hover:bg-pine-deep">Open EMR</button>
+                    </td>
+                  </tr>
+                `).join('')}
+                ${!list.length ? `<tr><td colspan="6" class="py-8 text-center text-xs text-stone-400">No patients match your search.</td></tr>` : ''}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInventoryView() {
+      const finished = state.inventory.filter((i) => i.stock <= 0);
+      const low = state.inventory.filter((i) => i.stock > 0 && i.stock <= i.reorder);
+      return `
+        <div class="space-y-5 relative z-10">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="card p-5 space-y-2.5">
+              <div class="text-[11px] font-bold uppercase text-cranberry">Finished / Out of Stock (${finished.length})</div>
+              ${finished.map((i) => `<div class="p-3 rounded-xl bg-cranberry-soft border border-cranberry/20 flex justify-between items-center text-xs"><span class="font-semibold text-cranberry">${esc(i.name)}</span><span class="font-bold text-cranberry">0 ${i.unit}</span></div>`).join('')}
+              ${!finished.length ? `<div class="text-xs text-stone-400">All items are in stock.</div>` : ''}
+            </div>
+            <div class="card p-5 space-y-2.5">
+              <div class="text-[11px] font-bold uppercase text-gold">Low Stock (${low.length})</div>
+              ${low.map((i) => `<div class="p-3 rounded-xl bg-gold-soft border border-gold/30 flex justify-between items-center text-xs"><span class="font-semibold text-pine">${esc(i.name)}</span><span class="font-bold text-gold">${i.stock} ${i.unit}</span></div>`).join('')}
+              ${!low.length ? `<div class="text-xs text-stone-400">No low-stock alerts.</div>` : ''}
+            </div>
+          </div>
+          <div class="card p-5 space-y-4">
+            <h3 class="serif text-xl font-bold text-pine">Inventory Catalogue</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm">
+                    <th class="py-2 text-left">SKU</th>
+                    <th class="py-2 text-left">Item</th>
+                    <th class="py-2 text-left">Category</th>
+                    <th class="py-2 text-right">Stock</th>
+                    <th class="py-2 text-right">MRP</th>
+                    <th class="py-2 text-right">Quick Restock</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-borderwarm">
+                  ${state.inventory.map((i) => `
+                    <tr>
+                      <td class="py-2.5 font-mono text-xs text-stone-500">${esc(i.sku)}</td>
+                      <td class="py-2.5 font-semibold text-pine">${esc(i.name)}</td>
+                      <td class="py-2.5 text-xs">${esc(i.category)}</td>
+                      <td class="py-2.5 text-right font-semibold ${i.stock <= 0 ? 'text-cranberry' : i.stock <= i.reorder ? 'text-gold' : 'text-pine'}">${i.stock} ${i.unit}</td>
+                      <td class="py-2.5 text-right text-xs font-medium">${inr(i.mrp)}</td>
+                      <td class="py-2.5 text-right">
+                        <button onclick="const x=state.inventory.find(z=>z.id==='${i.id}');if(x){x.stock+=5;save();render();toast('Added 5 '+x.unit+' to '+x.name);}" class="px-2.5 py-1 rounded-lg bg-sage-soft text-pine text-xs font-semibold hover:bg-pine hover:text-ivory transition">+5 ${i.unit}</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDuesView() {
+      const total = state.payments.reduce((s, p) => s + p.amount, 0);
+      return `
+        <div class="card p-5 space-y-4 relative z-10">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="serif text-xl font-bold text-pine">Payment Ledger</h3>
+              <p class="text-xs text-stone-500">All recorded clinic receipts and payment references.</p>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-sage-soft text-pine text-xs font-semibold">Total: ${inr(total)}</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-[11px] uppercase text-stone-500 border-b border-borderwarm">
+                  <th class="py-2 text-left">Invoice</th>
+                  <th class="py-2 text-left">Patient</th>
+                  <th class="py-2 text-left">Mode</th>
+                  <th class="py-2 text-left">Reference</th>
+                  <th class="py-2 text-left">Date</th>
+                  <th class="py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-borderwarm">
+                ${state.payments.map((p) => `
+                  <tr>
+                    <td class="py-2.5 font-mono text-xs text-stone-500">${esc(p.id)}</td>
+                    <td class="py-2.5 font-semibold text-pine">${esc(p.patient)}</td>
+                    <td class="py-2.5 text-xs"><span class="px-2 py-0.5 rounded-full bg-ivory border border-borderwarm font-semibold">${esc(p.mode)}</span></td>
+                    <td class="py-2.5 font-mono text-xs text-stone-500">${esc(p.ref)}</td>
+                    <td class="py-2.5 text-xs text-stone-500">${esc(p.date)}</td>
+                    <td class="py-2.5 text-right font-bold text-pine">${inr(p.amount)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+    function addDocRxItem() {
+      const id = document.getElementById('rxMedPick')?.value;
+      const qty = Math.max(1, Number(document.getElementById('rxQty')?.value || 1));
+      const dosage = (document.getElementById('rxDose')?.value || '').trim();
+      const it = getItem(id);
+      if (!it) return;
+      docRxDraft.push({ itemId: it.id, name: it.name, qty, mrp: it.mrp, dosage, stock: it.stock, reorder: it.reorder });
+      render();
+    }
+
+    function saveDoctorConsultation(aptId) {
+      const apt = state.appointments.find((a) => a.id === aptId);
+      if (!apt) return;
+      if (docRxMode === 'PRINTED' && docRxDraft.length > 0) {
+        const doc = state.doctors.find((d) => d.id === apt.doctorId) || state.doctors[0];
+        state.rxOrders.unshift({
+          id: uid('PRX'),
+          patientId: apt.patientId,
+          doctorId: doc.id,
+          consultFee: doc.fee,
+          status: 'PENDING_DISPENSE',
+          items: docRxDraft.map((d) => ({ itemId: d.itemId, name: d.name, qty: d.qty, mrp: d.mrp, dosage: d.dosage }))
+        });
+      }
+      apt.status = 'COMPLETED';
+      save();
+      toast('Consultation & prescription saved — sent to Desk!');
+      docRxDraft = [];
+      docRxPhotoName = '';
+      activePatientAptId = null;
+      render();
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      if (!session) { root.innerHTML = renderLogin(); return; }
+
+      // Strictly show ONLY the logged-in user's navigation items
+      const navItems = ROLE_NAV[session.role] || ROLE_NAV.HELPER;
+
+      let content = '';
+      if (session.role === 'HELPER') {
+        if (activeTab === 'inventory') content = renderInventoryView();
+        else if (activeTab === 'ipd') content = renderIpdView();
+        else if (activeTab === 'dues') content = renderDuesView();
+        else content = renderDeskView();
+      } else if (session.role === 'DOCTOR') {
+        if (activeTab === 'doc-patients') content = renderPatientLookup();
+        else if (activeTab === 'ipd') content = renderIpdView();
+        else content = renderDoctorView();
+      } else {
+        if (activeTab === 'master-prices') content = renderMasterPrices();
+        else if (activeTab === 'master-terminals') content = renderMasterTerminals();
+        else if (activeTab === 'master-audit') content = renderDuesView();
+        else content = renderMasterView();
+      }
+
+      root.innerHTML = `
+        <div class="min-h-screen flex">
+          <!-- YouTube-Style Collapsible Left Sidebar -->
+          <aside class="sidebar ${sidebarCollapsed ? 'collapsed w-[72px]' : 'w-64'} bg-pine text-ivory flex flex-col justify-between shrink-0 sticky top-0 h-screen">
+            <div class="p-3.5">
+              <div class="flex items-center justify-between px-1.5 mb-6">
+                <div class="sidebar-hide">
+                  <div class="serif text-lg font-bold leading-none">Vishwasakha</div>
+                  <div class="text-[10px] tracking-[0.18em] text-gold uppercase mt-1">Ayurveda HMS</div>
+                </div>
+                <button onclick="sidebarCollapsed=!sidebarCollapsed;render()" class="p-2 rounded-lg hover:bg-white/10" title="Toggle sidebar">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+              </div>
+              <nav class="space-y-1.5">
+                ${navItems.map((n) => `
+                  <button onclick="activeTab='${n.id}';activePatientAptId=null;render()" class="nav-item w-full ${activeTab === n.id ? 'active' : ''}">
+                    <svg class="shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="${n.icon}"/></svg>
+                    <span class="nav-label">${n.label}</span>
+                  </button>
+                `).join('')}
+              </nav>
+            </div>
+            <div class="p-4 border-t border-white/10 sidebar-hide">
+              <div class="text-[11px] text-gold font-semibold">✦ Merry Christmas 2026</div>
+              <div class="text-[10px] text-ivory/50 mt-0.5">Deep Pine &amp; Gold Edition</div>
+            </div>
+          </aside>
+
+          <!-- Main Content -->
+          <div class="flex-1 flex flex-col min-w-0 relative overflow-x-hidden">
+            <!-- Exact Swan Logo Watermark (Bottom-Left Background) -->
+            <svg class="bg-watermark" viewBox="0 0 240 240" fill="currentColor" aria-hidden="true">
+              <!-- Outer sweeping crescent wing -->
+              <path d="M174 26 C112 4, 42 40, 22 106 C6 156, 36 206, 94 202 C60 190, 38 164, 38 130 C38 82, 74 44, 126 32 C142 28, 158 26, 174 26 Z" />
+              <!-- Inner double-feathered wing sweep -->
+              <path d="M26 106 C42 134, 78 144, 118 152 C144 157, 162 170, 170 196 C158 176, 136 168, 108 162 C72 155, 42 146, 26 106 Z" />
+              <path d="M36 146 C52 158, 72 164, 96 168 C74 172, 54 168, 36 146 Z" />
+              <!-- Curved swan neck, head, beak & sweeping tail -->
+              <path d="M168 186 C174 154, 158 126, 144 106 C132 88, 132 62, 150 52 C164 44, 184 52, 194 68 C196 72, 196 78, 194 82 C190 80, 184 78, 180 78 C178 72, 174 68, 168 68 C158 68, 154 78, 158 90 C164 106, 186 128, 194 158 C200 180, 194 204, 178 218 C148 232, 110 232, 78 218 C118 220, 156 212, 168 186 Z" />
+              <!-- Beak -->
+              <path d="M196 74 L214 96 L186 86 C188 81, 192 77, 196 74 Z" />
+              <!-- Right tail plume -->
+              <path d="M196 188 C210 170, 220 148, 228 126 C224 158, 212 186, 192 208 C194 202, 196 194, 196 188 Z" />
+            </svg>
+            <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-borderwarm px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gold-soft text-gold hidden sm:inline">28 Dec 2026</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="openPinLock()" class="px-3 py-1.5 rounded-lg border border-borderwarm text-xs font-semibold text-stone-600 hover:bg-cream">🔒 PIN Lock</button>
+                <div class="px-3 py-1.5 rounded-full bg-ivory border border-borderwarm text-xs font-semibold text-pine">${esc(session.name)}</div>
+                <button onclick="session=null;render()" class="px-3 py-1.5 rounded-lg bg-cranberry-soft text-cranberry text-xs font-semibold hover:bg-cranberry/15">Sign Out</button>
+              </div>
+            </header>
+            <main class="p-5 sm:p-6 max-w-7xl w-full mx-auto flex-1 relative z-10">${content}</main>
+          </div>
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
