@@ -1,0 +1,31 @@
+Until then, you can access via http://YOUR_VPS_IP:4000 or a temporary domain.
+
+1. Public Clinic Website
+
+vishwasakhaayurveda.in, www.vishwasakhaayurveda.in {
+root * /srv/public
+file_server
+encode gzip
+}
+
+2. Staff HMS Webapp (API + Static Frontend)
+
+app.vishwasakhaayurveda.in {
+reverse_proxy api:4000
+encode gzip
+}
+
+3. Dedicated API & Webhooks (Razorpay + Meta WhatsApp Cloud API)
+
+api.vishwasakhaayurveda.in {
+reverse_proxy api:4000
+encode gzip
+}
+
+4. Coaching Classes Website (Videos stay on YouTube)
+
+yourcoachingdomain.in, www.yourcoachingdomain.in {
+root * /srv/coaching
+file_server
+encode gzip
+}
